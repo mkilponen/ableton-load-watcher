@@ -1,0 +1,47 @@
+{
+  "type": "snapshot",
+  "v": 1,
+  "tick": 8,
+  "live_version": "12.1.0",
+  "dialog_message": "",
+  "open_dialog_count": 0,
+  "song": {
+    "name": "Demo Set",
+    "file_path": "/tmp/Demo Project/Demo Set.als",
+    "track_count": 3,
+    "return_count": 2,
+    "scene_count": 8,
+    "session_clips": 1,
+    "arrangement_clips": 1,
+    "audio_clips": 2,
+    "midi_clips": 0
+  },
+  "samples": [
+    {
+      "kind": "clip",
+      "track": "Audio",
+      "device": "",
+      "name": "Kick",
+      "path": "/tmp/Demo Project/Samples/kick.wav",
+      "length": 44100,
+      "sample_rate": 44100.0
+    },
+    {
+      "kind": "clip",
+      "track": "Audio",
+      "device": "",
+      "name": "Snare",
+      "path": "/tmp/Demo Project/Samples/snare.wav",
+      "length": -1,
+      "sample_rate": 0.0
+    }
+  ],
+  "scan": {
+    "complete": true,
+    "truncated": false,
+    "errors": 0,
+    "device_count": 1,
+    "sample_refs": 2,
+    "elapsed_ms": 6
+  }
+}

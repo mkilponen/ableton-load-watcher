@@ -1,0 +1,38 @@
+{
+  "type": "snapshot",
+  "v": 1,
+  "tick": 6,
+  "live_version": "12.1.0",
+  "dialog_message": "Loading Live Set",
+  "open_dialog_count": 1,
+  "song": {
+    "name": "Demo Set",
+    "file_path": "/tmp/Demo Project/Demo Set.als",
+    "track_count": 2,
+    "return_count": 2,
+    "scene_count": 8,
+    "session_clips": 0,
+    "arrangement_clips": 1,
+    "audio_clips": 1,
+    "midi_clips": 0
+  },
+  "samples": [
+    {
+      "kind": "clip",
+      "track": "Audio",
+      "device": "",
+      "name": "Kick",
+      "path": "/tmp/Demo Project/Samples/kick.wav",
+      "length": 44100,
+      "sample_rate": 44100.0
+    }
+  ],
+  "scan": {
+    "complete": true,
+    "truncated": false,
+    "errors": 0,
+    "device_count": 0,
+    "sample_refs": 1,
+    "elapsed_ms": 4
+  }
+}

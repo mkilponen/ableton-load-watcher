@@ -1,0 +1,28 @@
+{
+  "type": "snapshot",
+  "v": 1,
+  "tick": 4,
+  "live_version": "12.1.0",
+  "dialog_message": "",
+  "open_dialog_count": 0,
+  "song": {
+    "name": "",
+    "file_path": "",
+    "track_count": 2,
+    "return_count": 2,
+    "scene_count": 8,
+    "session_clips": 0,
+    "arrangement_clips": 0,
+    "audio_clips": 0,
+    "midi_clips": 0
+  },
+  "samples": [],
+  "scan": {
+    "complete": true,
+    "truncated": false,
+    "errors": 0,
+    "device_count": 0,
+    "sample_refs": 0,
+    "elapsed_ms": 2
+  }
+}
