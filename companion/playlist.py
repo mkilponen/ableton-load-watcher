@@ -14,9 +14,9 @@ from paths import companion_data_dir
 
 CONTROL_HOST = "127.0.0.1"
 CONTROL_PORT = 18766
-SAVE_DIALOG_WAIT_SECONDS = 4.0
-SAVE_DIALOG_POLL_SECONDS = 0.2
-DISCARD_BUTTONS = ("No", "Don't Save", "Don't save")
+SAVE_DIALOG_WAIT_SECONDS = 8.0
+SAVE_DIALOG_POLL_SECONDS = 0.25
+DISCARD_BUTTONS = ("No", "Don't Save", "Don't save", "Don’t Save", "Don’t save")
 
 
 def playlist_state_path(platform=None):
@@ -90,46 +90,132 @@ def next_index(current, count):
     return (int(current) + 1) % int(count)
 
 
+def _applescript_list(values):
+    parts = ['"%s"' % value.replace('"', '\\"') for value in values]
+    return "{" + ", ".join(parts) + "}"
+
+
 def save_dialog_script():
-    """AppleScript that presses the discard button on Live's save-changes dialog."""
-    button_checks = []
-    for name in DISCARD_BUTTONS:
-        button_checks.append(
-            """
-            try
-              if exists button "%s" of candidate then
-                click button "%s" of candidate
-                return "clicked"
-              end if
-            end try
-            """
-            % (name, name)
-        )
-    checks = "\n".join(button_checks)
+    """AppleScript that finds Live's save-changes dialog and presses discard.
+
+    Live dialogs often expose nested buttons, and window names can be blank.
+    Search every window and its entire contents instead of a direct button of
+    the window. Use indexed windows: `repeat with w in windows` is unreliable.
+    """
+    buttons = _applescript_list(DISCARD_BUTTONS)
     return """
-tell application "System Events"
-  if not (exists process "Live") then
-    return "no-live"
-  end if
-  tell process "Live"
-    set frontmost to true
-    repeat with w in windows
-      set candidate to w
-%s
+on clickDiscard(targetItem, buttonNames)
+  repeat with buttonName in buttonNames
+    try
+      if exists button buttonName of targetItem then
+        click button buttonName of targetItem
+        return true
+      end if
+    end try
+  end repeat
+  try
+    set elems to entire contents of targetItem
+    repeat with e in elems
       try
-        if exists sheet 1 of w then
-          set candidate to sheet 1 of w
-%s
+        set elemName to name of e as text
+        repeat with buttonName in buttonNames
+          if elemName is (buttonName as text) then
+            click e
+            return true
+          end if
+        end repeat
+      end try
+    end repeat
+  end try
+  return false
+end clickDiscard
+
+on describeLive(liveProc)
+  set windowBits to {}
+  set buttonBits to {}
+  set textBits to {}
+  try
+    set windowCount to count of windows of liveProc
+  on error
+    return "windows=unreadable"
+  end try
+  repeat with i from 1 to windowCount
+    try
+      set w to window i of liveProc
+      set windowName to ""
+      try
+        set windowName to name of w as text
+      end try
+      set end of windowBits to (i as text) & ":" & windowName
+      try
+        set elems to entire contents of w
+        repeat with e in elems
+          try
+            set elemName to name of e as text
+            if elemName is not "" then
+              set elemRole to ""
+              try
+                set elemRole to role of e as text
+              end try
+              if elemRole is "AXButton" or elemRole is "button" then
+                set end of buttonBits to elemName
+              else
+                set end of textBits to elemName
+              end if
+            end if
+          end try
+        end repeat
+      end try
+    end try
+  end repeat
+  set AppleScript's text item delimiters to ","
+  set windowText to windowBits as text
+  set buttonText to buttonBits as text
+  set seenText to textBits as text
+  set AppleScript's text item delimiters to ""
+  return "windows=" & windowText & " buttons=" & buttonText & " texts=" & seenText
+end describeLive
+
+tell application "System Events"
+  set liveProc to missing value
+  if exists process "Live" then
+    set liveProc to process "Live"
+  else
+    repeat with p in processes
+      try
+        set procName to name of p as text
+        if procName is "Live" or procName contains "Ableton" or procName contains "Live" then
+          set liveProc to p
+          exit repeat
         end if
       end try
     end repeat
+  end if
+  if liveProc is missing value then
+    return "no-live"
+  end if
+  tell liveProc
+    set frontmost to true
+    set buttonNames to %s
+    set windowCount to count of windows
+    repeat with i from 1 to windowCount
+      set w to window i
+      if my clickDiscard(w, buttonNames) then
+        return "clicked"
+      end if
+      try
+        set sheetCount to count of sheets of w
+        repeat with s from 1 to sheetCount
+          if my clickDiscard(sheet s of w, buttonNames) then
+            return "clicked"
+          end if
+        end repeat
+      end try
+    end repeat
+    return "none|" & my describeLive(liveProc)
   end tell
 end tell
-return "none"
-""" % (
-        checks,
-        checks,
-    )
+""" % buttons
 
 
 def dismiss_save_dialog(platform=None, runner=None, sleeper=None, waiter=None):
@@ -149,10 +235,10 @@ def dismiss_save_dialog(platform=None, runner=None, sleeper=None, waiter=None):
     while True:
         try:
             last = runner(save_dialog_script())
-        except Exception:
-            last = "error"
-        if last == "clicked":
-            return last
+        except Exception as exc:
+            last = "error|%s" % exc
+        if last == "clicked" or str(last).startswith("clicked"):
+            return "clicked"
         if time.time() >= deadline:
             return last or "none"
         sleeper(SAVE_DIALOG_POLL_SECONDS)
@@ -164,11 +250,14 @@ def _run_osascript(script):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    out, _err = proc.communicate()
-    if proc.returncode != 0:
-        raise RuntimeError("osascript failed")
+    out, err = proc.communicate()
     if isinstance(out, bytes):
         out = out.decode("utf-8", "replace")
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        detail = (err or out or "osascript failed").strip().replace("\n", " ")
+        raise RuntimeError(detail)
     return (out or "").strip()
 
 

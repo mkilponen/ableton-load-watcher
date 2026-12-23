@@ -69,9 +69,12 @@ class PlaylistTests(unittest.TestCase):
 
     def test_save_dialog_script_presses_discard_buttons(self):
         script = save_dialog_script()
-        self.assertIn('button "No"', script)
+        self.assertIn('"No"', script)
         self.assertIn("Don't Save", script)
-        self.assertIn('tell process "Live"', script)
+        self.assertIn('process "Live"', script)
+        self.assertIn("entire contents", script)
+        self.assertIn("window i", script)
+        self.assertIn("describeLive", script)
 
     def test_dismiss_continues_when_dialog_does_not_appear(self):
         calls = []
@@ -125,6 +128,19 @@ class PlaylistTests(unittest.TestCase):
         )
         self.assertEqual(dismissed, ["no"])
         self.assertEqual(result["save_dialog"], "clicked")
+
+    def test_dismiss_returns_seen_dialog_details_when_click_fails(self):
+        def runner(_script):
+            return "none|windows=1: buttons=Cancel,Save texts=Save changes?"
+
+        result = dismiss_save_dialog(
+            platform="darwin",
+            runner=runner,
+            sleeper=lambda _seconds: None,
+            waiter=0,
+        )
+        self.assertIn("Save changes?", result)
+        self.assertIn("buttons=Cancel,Save", result)
 
 
 if __name__ == "__main__":

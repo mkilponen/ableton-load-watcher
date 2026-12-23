@@ -154,7 +154,7 @@ next
 
 `next` does not start a second watcher. It asks the running watcher to open the next path. The first `next` opens the first project. Later calls walk the list and remember the position. After the last project, the next call wraps to the first.
 
-Live’s Remote Script API cannot open another set. On macOS the watcher opens the `.als` with Launch Services `open`, which hands the file to the running Live. If Live then asks to save changes, the watcher uses macOS System Events to press **No** or **Don’t Save**. Discarding unsaved changes is intended. If that dialog does not appear, `next` continues. The Remote Script cannot dismiss the dialog.
+Live’s Remote Script API cannot open another set. On macOS the watcher opens the `.als` with Launch Services `open`, which hands the file to the running Live. If Live then asks to save changes, the watcher uses macOS System Events to find that dialog, including nested buttons, and press **No** or **Don’t Save**. Discarding unsaved changes is intended. If that dialog does not appear, `next` continues. If the click fails, the watcher writes what it saw to `companion.log`. The status line does not change. The Remote Script cannot dismiss the dialog.
 
 macOS must allow UI scripting: open **System Settings → Privacy & Security → Accessibility** and enable the app that runs the watcher, usually **Terminal**. If macOS asks to allow control of System Events, allow it.
 

@@ -445,6 +445,9 @@ class WatcherApp(object):
             method=result.get("method"),
             save_dialog=result.get("save_dialog"),
         )
+        save_dialog = result.get("save_dialog") or ""
+        if save_dialog not in ("clicked", "skipped"):
+            append_log("save dialog click failed", seen=save_dialog)
         return result
 
     def step(self):
