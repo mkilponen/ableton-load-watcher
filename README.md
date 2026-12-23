@@ -17,7 +17,7 @@ The Remote Script only reads the set. It does not change tracks, clips, or devic
 
 - Ableton Live 11 or Live 12 (Python 3 Remote Scripts). Live 10 and earlier are not supported.
 - A normal Live install. Lite, Intro, Standard, and Suite can all use User Library Remote Scripts.
-- Python 3 on the computer for the companion and installer. The official python.org builds include Tk, which the window needs. If Tk is missing, the companion falls back to the terminal.
+- Python 3 on the computer for the companion and installer. The official python.org builds include Tk, which the window needs. On macOS, start with `python3`, not `python`. Apple’s `/usr/bin/python3` uses Tk 8.5, which can open a blank window; the companion then prints the error and falls back to the terminal. If Tk is missing, it also falls back to the terminal.
 - Live 11 uses an older embedded Python. The Remote Script is written in that older syntax and ships as plain `.py` files.
 
 ## Install
@@ -87,7 +87,9 @@ One command, after Live is open with LoadWatcher selected:
 python3 start.py
 ```
 
-That opens the estimate window. Leave it open. It reconnects on its own if Live was not ready yet.
+That opens the estimate window. Leave it open. It reconnects on its own if Live was not ready yet. Run it from this folder after a pull. The installer also copies a separate companion into Application Support; pulling the repo does not update that copy.
+
+The terminal prints the Python path, script path, and Tk version. If the window cannot be drawn, the error is printed there and the estimate continues in the terminal.
 
 To keep it in the background with no window:
 

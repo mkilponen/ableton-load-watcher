@@ -130,10 +130,11 @@ def main(argv=None):
     print("  2. Open Settings / Preferences -> Link, Tempo & MIDI.")
     print("  3. In a free Control Surface row, choose LoadWatcher.")
     print("  4. Leave Input and Output set to None.")
+    launcher = "python" if sys.platform.startswith("win") else "python3"
     print("  5. Start the companion:")
-    print('       python "%s"' % os.path.join(app_dir, "start.py"))
+    print('       %s "%s"' % (launcher, os.path.join(app_dir, "start.py")))
     print("     or, to leave it in the background:")
-    print('       python "%s" --background' % os.path.join(app_dir, "start.py"))
+    print('       %s "%s" --background' % (launcher, os.path.join(app_dir, "start.py")))
     return 0
 
 

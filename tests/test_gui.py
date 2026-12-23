@@ -1,0 +1,44 @@
+# -*- coding: utf-8 -*-
+from __future__ import absolute_import, unicode_literals
+
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+COMPANION = os.path.join(ROOT, "companion")
+if COMPANION not in sys.path:
+    sys.path.insert(0, COMPANION)
+
+from watch import (  # noqa: E402
+    content_is_too_small,
+    unusable_tk_reason,
+    window_is_off_screen,
+)
+
+
+class GuiGuardTests(unittest.TestCase):
+    def test_macos_tk_85_is_rejected(self):
+        reason = unusable_tk_reason("darwin", 8.5)
+        self.assertIsNotNone(reason)
+        self.assertIn("Tk 8.5", reason)
+
+    def test_macos_tk_86_is_allowed(self):
+        self.assertIsNone(unusable_tk_reason("darwin", 8.6))
+
+    def test_other_platforms_allow_older_tk(self):
+        self.assertIsNone(unusable_tk_reason("linux", 8.5))
+        self.assertIsNone(unusable_tk_reason("win32", 8.5))
+
+    def test_collapsed_content_is_detected(self):
+        self.assertTrue(content_is_too_small(1, 280))
+        self.assertFalse(content_is_too_small(420, 280))
+
+    def test_off_screen_window_is_detected(self):
+        self.assertTrue(window_is_off_screen(-500, 40, 420, 280, 1440, 900))
+        self.assertTrue(window_is_off_screen(40, 40, 0, 0, 1440, 900))
+        self.assertFalse(window_is_off_screen(80, 80, 420, 280, 1440, 900))
+
+
+if __name__ == "__main__":
+    unittest.main()
