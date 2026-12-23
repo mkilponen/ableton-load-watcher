@@ -22,7 +22,17 @@ from paths import (  # noqa: E402
 )
 
 SCRIPT_SRC = os.path.join(ROOT, "LoadWatcher")
-COPY_NAMES = ("LoadWatcher", "companion", "start.py", "start", "install.py", "README.md")
+COPY_NAMES = (
+    "LoadWatcher",
+    "companion",
+    "start.py",
+    "start",
+    "next.py",
+    "next",
+    "projects.json",
+    "install.py",
+    "README.md",
+)
 
 
 def copy_tree(src, dst):
@@ -58,6 +68,13 @@ def install_companion():
     start_cmd = os.path.join(app_dir, "start")
     if os.path.isfile(start_cmd):
         os.chmod(start_cmd, 0o755)
+    next_cmd = os.path.join(app_dir, "next")
+    if os.path.isfile(next_cmd):
+        os.chmod(next_cmd, 0o755)
+    data_projects = os.path.join(dest, "projects.json")
+    sample_projects = os.path.join(ROOT, "projects.json")
+    if os.path.isfile(sample_projects) and not os.path.isfile(data_projects):
+        shutil.copy2(sample_projects, data_projects)
     return app_dir
 
 
@@ -124,18 +141,23 @@ def ensure_dir_on_shell_path(bin_dir):
 
 def write_path_commands(app_dir):
     written = []
-    source = os.path.join(ROOT, "start")
     data_dir = companion_data_dir()
-    targets = [os.path.join(data_dir, "start")]
+    commands = ("start", "next")
+    folders = [data_dir]
     if not sys.platform.startswith("win"):
         for folder in path_bin_dirs():
             if not os.path.isdir(folder):
                 os.makedirs(folder)
-            targets.append(os.path.join(folder, "start"))
-    for target in targets:
-        shutil.copy2(source, target)
-        os.chmod(target, 0o755)
-        written.append(target)
+            folders.append(folder)
+    for name in commands:
+        source = os.path.join(ROOT, name)
+        if not os.path.isfile(source):
+            continue
+        targets = [os.path.join(folder, name) for folder in folders]
+        for target in targets:
+            shutil.copy2(source, target)
+            os.chmod(target, 0o755)
+            written.append(target)
     # Application Support is not on the default macOS PATH. Add it for new shells.
     for rc_path in ensure_dir_on_shell_path(data_dir):
         written.append(rc_path)
@@ -221,6 +243,9 @@ def main(argv=None):
     print("     or open the window:")
     print("       start window")
     print("     From this folder you can also run ./start and ./start window.")
+    print("     After the watcher is running, open the next project with:")
+    print("       next")
+    print("     From this folder you can also run ./next.")
     return 0
 
 

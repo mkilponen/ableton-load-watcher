@@ -1,0 +1,70 @@
+# -*- coding: utf-8 -*-
+from __future__ import absolute_import, unicode_literals
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+COMPANION = os.path.join(ROOT, "companion")
+if COMPANION not in sys.path:
+    sys.path.insert(0, COMPANION)
+
+from playlist import (  # noqa: E402
+    advance_playlist,
+    load_index,
+    load_projects,
+    next_index,
+    save_index,
+)
+
+
+class PlaylistTests(unittest.TestCase):
+    def test_sample_config_lists_projects(self):
+        path = os.path.join(ROOT, "projects.json")
+        projects = load_projects(path)
+        self.assertEqual(projects, ["/path/one.als", "/path/two.als"])
+
+    def test_first_next_opens_the_first_project(self):
+        self.assertEqual(next_index(None, 3), 0)
+
+    def test_repeated_next_walks_the_list(self):
+        self.assertEqual(next_index(0, 3), 1)
+        self.assertEqual(next_index(1, 3), 2)
+
+    def test_end_of_list_wraps_to_the_first_project(self):
+        self.assertEqual(next_index(2, 3), 0)
+
+    def test_advance_remembers_position_and_wraps(self):
+        folder = tempfile.mkdtemp()
+        config = os.path.join(folder, "projects.json")
+        state = os.path.join(folder, "playlist.json")
+        one = os.path.join(folder, "one.als")
+        two = os.path.join(folder, "two.als")
+        for path in (one, two):
+            with open(path, "w") as handle:
+                handle.write("set")
+        with open(config, "w") as handle:
+            json.dump({"projects": [one, two]}, handle)
+        opened = []
+
+        def opener(path):
+            opened.append(path)
+
+        first = advance_playlist(config, state, opener=opener, platform="darwin")
+        second = advance_playlist(config, state, opener=opener, platform="darwin")
+        third = advance_playlist(config, state, opener=opener, platform="darwin")
+        self.assertEqual(first["index"], 0)
+        self.assertEqual(second["index"], 1)
+        self.assertEqual(third["index"], 0)
+        self.assertTrue(third["wrapped"])
+        self.assertEqual(opened, [one, two, one])
+        self.assertEqual(load_index(state), 0)
+        save_index(state, 1)
+        self.assertEqual(load_index(state), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

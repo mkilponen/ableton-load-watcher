@@ -127,6 +127,35 @@ When the line first reaches done for the open set, Live starts playback on the s
 
 The latest reading is also written to `status.json`. The Remote Script listens on `127.0.0.1:18765` only.
 
+## Next project
+
+List Ableton sets in `projects.json`:
+
+```json
+{
+  "projects": [
+    "/path/one.als",
+    "/path/two.als"
+  ]
+}
+```
+
+Replace those paths with real `.als` files. After install, the editable copy is `~/Library/Application Support/AbletonLoadWatcher/projects.json`. The watcher must already be running. In another Terminal:
+
+```bash
+./next
+```
+
+After install, open a new Terminal and run:
+
+```bash
+next
+```
+
+`next` does not start a second watcher. It asks the running watcher to open the next path. The first `next` opens the first project. Later calls walk the list and remember the position. After the last project, the next call wraps to the first.
+
+Live’s Remote Script API cannot open another set. On macOS the watcher opens the `.als` with Launch Services `open`, which hands the file to the running Live. When that new set is done loading, the existing behaviour still fires Session View scene index 1 once. The status line stays `LOADING STATUS <percentage> <errors>`.
+
 ## How the percentage is computed
 
 This is an **estimate**. Live’s API has no load-progress property for a set or for sample decoding.

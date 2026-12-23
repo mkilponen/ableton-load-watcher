@@ -5,6 +5,7 @@
 from __future__ import absolute_import, print_function, unicode_literals
 
 import argparse
+import errno
 import json
 import os
 import socket
@@ -22,6 +23,13 @@ if ROOT not in sys.path:
 
 from estimate import LoadEstimator  # noqa: E402
 from paths import companion_data_dir, log_path, pid_path, status_path  # noqa: E402
+from playlist import (  # noqa: E402
+    CONTROL_HOST,
+    CONTROL_PORT,
+    advance_playlist,
+    find_projects_config,
+    playlist_state_path,
+)
 from trigger import READY_SCENE_INDEX, ReadySceneTrigger  # noqa: E402
 from protocol import (  # noqa: E402
     CAPABILITIES,
@@ -327,12 +335,119 @@ class WatcherApp(object):
         self.result = self.estimator.update(connected=False)
         self._stop = threading.Event()
         self._last_printed = None
+        self._control = None
+        self._control_clients = []
+
+    def start_control(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((CONTROL_HOST, CONTROL_PORT))
+        sock.listen(4)
+        sock.setblocking(False)
+        self._control = sock
+        append_log("control listening", host=CONTROL_HOST, port=CONTROL_PORT)
+
+    def stop_control(self):
+        for client in self._control_clients:
+            try:
+                client["sock"].close()
+            except Exception:
+                pass
+        self._control_clients = []
+        if self._control is not None:
+            try:
+                self._control.close()
+            except Exception:
+                pass
+            self._control = None
 
     def stop(self):
         self._stop.set()
         self.client.close()
+        self.stop_control()
+
+    def _poll_control(self):
+        if self._control is None:
+            return
+        while True:
+            try:
+                conn, _addr = self._control.accept()
+            except Exception:
+                break
+            conn.setblocking(False)
+            self._control_clients.append({"sock": conn, "buffer": LineBuffer()})
+        alive = []
+        for client in self._control_clients:
+            sock = client["sock"]
+            try:
+                data = sock.recv(4096)
+            except socket.timeout:
+                alive.append(client)
+                continue
+            except Exception as exc:
+                err = getattr(exc, "errno", None)
+                if err in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR) or isinstance(
+                    exc, (socket.timeout, BlockingIOError)
+                ):
+                    alive.append(client)
+                    continue
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                continue
+            if not data:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                continue
+            try:
+                messages = client["buffer"].feed(data)
+            except Exception:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                continue
+            reply = None
+            for message in messages:
+                if message.get("cmd") == "next":
+                    reply = self._handle_next()
+            if reply is not None:
+                try:
+                    sock.sendall(encode_message(reply))
+                except Exception:
+                    pass
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+                continue
+            alive.append(client)
+        self._control_clients = alive
+
+    def _handle_next(self):
+        config_path = find_projects_config(ROOT)
+        if not config_path:
+            return {"ok": False, "error": "projects.json was not found"}
+        try:
+            result = advance_playlist(config_path, playlist_state_path())
+        except Exception as exc:
+            append_log("next failed: %s" % exc)
+            return {"ok": False, "error": str(exc)}
+        self.estimator.reset()
+        self.scene_trigger.reset()
+        append_log(
+            "opened next project",
+            path=result.get("path"),
+            index=result.get("index"),
+            method=result.get("method"),
+        )
+        return result
 
     def step(self):
+        self._poll_control()
         if not self.client.connected:
             self.client.connect()
         if self.client.connected:
@@ -644,6 +759,11 @@ def main(argv=None):
     write_pid()
     app = WatcherApp(args.host, args.port, headless=args.headless or args.background)
     try:
+        if not args.once:
+            try:
+                app.start_control()
+            except Exception as exc:
+                append_log("control listen failed: %s" % exc)
         if args.once:
             # Give the script a moment to accept and send the first snapshot.
             deadline = time.time() + 2.0

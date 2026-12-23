@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Ask the running watcher to open the next project. Use ./next or, after install, next."""
+
+from __future__ import print_function
+
+import os
+import sys
+
+
+def invoked_as_python_next():
+    return sys.argv[0] == "next"
+
+
+def find_next_py():
+    here = os.path.dirname(os.path.abspath(__file__))
+    home = os.path.expanduser("~")
+    candidates = [
+        os.path.join(here, "next.py"),
+        os.path.join(here, "app", "next.py"),
+        os.path.join(
+            home,
+            "Library",
+            "Application Support",
+            "AbletonLoadWatcher",
+            "app",
+            "next.py",
+        ),
+        os.path.join(home, ".local", "share", "AbletonLoadWatcher", "app", "next.py"),
+    ]
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        candidates.append(
+            os.path.join(local_appdata, "AbletonLoadWatcher", "app", "next.py")
+        )
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def main():
+    if invoked_as_python_next():
+        print("Run ./next instead of python3 next.")
+        return 1
+    next_py = find_next_py()
+    if not next_py:
+        print("Could not find next.py for Ableton Load Watcher.")
+        return 1
+    os.execv(sys.executable, [sys.executable, next_py] + sys.argv[1:])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
