@@ -2,6 +2,7 @@
 from __future__ import absolute_import, unicode_literals
 
 import os
+import subprocess
 import sys
 import unittest
 
@@ -68,6 +69,18 @@ class GuiGuardTests(unittest.TestCase):
             }
         )
         self.assertEqual(line, "LOADING STATUS 100% none")
+
+    def test_python3_start_asks_for_dot_slash_start(self):
+        proc = subprocess.Popen(
+            [sys.executable, "start"],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        out, err = proc.communicate()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(b"Run ./start instead of python3 start.", out)
+        self.assertNotIn(b"SyntaxError", err)
 
 
 if __name__ == "__main__":

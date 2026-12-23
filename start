@@ -1,11 +1,56 @@
-#!/bin/bash
-set -euo pipefail
-ROOT="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$ROOT/start.py" ]; then
-  APP="$ROOT"
-elif [ -f "$ROOT/app/start.py" ]; then
-  APP="$ROOT/app"
-else
-  APP="$ROOT"
-fi
-exec python3 "$APP/start.py" "$@"
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Launch Ableton Load Watcher. Use ./start or, after install, start."""
+
+from __future__ import print_function
+
+import os
+import sys
+
+
+def invoked_as_python_start():
+    # python3 start sets argv[0] to "start". ./start and PATH start do not.
+    return sys.argv[0] == "start"
+
+
+def find_start_py():
+    here = os.path.dirname(os.path.abspath(__file__))
+    home = os.path.expanduser("~")
+    candidates = [
+        os.path.join(here, "start.py"),
+        os.path.join(here, "app", "start.py"),
+        os.path.join(
+            home,
+            "Library",
+            "Application Support",
+            "AbletonLoadWatcher",
+            "app",
+            "start.py",
+        ),
+        os.path.join(home, ".local", "share", "AbletonLoadWatcher", "app", "start.py"),
+    ]
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        candidates.append(
+            os.path.join(local_appdata, "AbletonLoadWatcher", "app", "start.py")
+        )
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def main():
+    if invoked_as_python_start():
+        print("Run ./start instead of python3 start.")
+        return 1
+    start_py = find_start_py()
+    if not start_py:
+        print("Could not find start.py for Ableton Load Watcher.")
+        return 1
+    os.execv(sys.executable, [sys.executable, start_py] + sys.argv[1:])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

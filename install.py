@@ -61,13 +61,8 @@ def install_companion():
     return app_dir
 
 
-def start_command_body(app_dir):
-    start_py = os.path.join(app_dir, "start.py")
-    return (
-        "#!/bin/bash\n"
-        "set -euo pipefail\n"
-        'exec python3 "%s" "$@"\n' % start_py
-    )
+PATH_MARK_START = "# >>> Ableton Load Watcher >>>"
+PATH_MARK_END = "# <<< Ableton Load Watcher <<<"
 
 
 def path_bin_dirs():
@@ -85,9 +80,51 @@ def path_bin_dirs():
     return dirs
 
 
+def shell_rc_files():
+    home = os.path.expanduser("~")
+    names = [".zshrc", ".zprofile", ".bashrc", ".bash_profile"]
+    paths = [os.path.join(home, name) for name in names]
+    # macOS Terminal opens a login zsh. Create the files a new window will read.
+    if sys.platform == "darwin":
+        for name in (".zshrc", ".zprofile"):
+            path = os.path.join(home, name)
+            if path not in paths:
+                paths.append(path)
+    return paths
+
+
+def ensure_dir_on_shell_path(bin_dir):
+    block = '%s\nexport PATH="%s:$PATH"\n%s\n' % (
+        PATH_MARK_START,
+        bin_dir,
+        PATH_MARK_END,
+    )
+    updated = []
+    for path in shell_rc_files():
+        existing = ""
+        if os.path.isfile(path):
+            with open(path, "r") as handle:
+                existing = handle.read()
+        if PATH_MARK_START in existing and bin_dir in existing:
+            updated.append(path)
+            continue
+        if PATH_MARK_START in existing and PATH_MARK_END in existing:
+            before = existing.split(PATH_MARK_START)[0]
+            after = existing.split(PATH_MARK_END, 1)[1]
+            if after.startswith("\n"):
+                after = after[1:]
+            existing = before + after
+        with open(path, "w") as handle:
+            if existing and not existing.endswith("\n"):
+                existing += "\n"
+            handle.write(existing + block)
+        updated.append(path)
+    return updated
+
+
 def write_path_commands(app_dir):
     written = []
-    body = start_command_body(app_dir)
+    source = os.path.join(ROOT, "start")
     data_dir = companion_data_dir()
     targets = [os.path.join(data_dir, "start")]
     if not sys.platform.startswith("win"):
@@ -96,10 +133,12 @@ def write_path_commands(app_dir):
                 os.makedirs(folder)
             targets.append(os.path.join(folder, "start"))
     for target in targets:
-        with open(target, "w") as handle:
-            handle.write(body)
+        shutil.copy2(source, target)
         os.chmod(target, 0o755)
         written.append(target)
+    # Application Support is not on the default macOS PATH. Add it for new shells.
+    for rc_path in ensure_dir_on_shell_path(data_dir):
+        written.append(rc_path)
     return written
 
 
@@ -177,10 +216,11 @@ def main(argv=None):
     print("  2. Open Settings / Preferences -> Link, Tempo & MIDI.")
     print("  3. In a free Control Surface row, choose LoadWatcher.")
     print("  4. Leave Input and Output set to None.")
-    print("  5. Start the companion:")
+    print("  5. Open a new Terminal, then start the companion:")
     print("       start")
     print("     or open the window:")
     print("       start window")
+    print("     From this folder you can also run ./start and ./start window.")
     return 0
 
 

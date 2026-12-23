@@ -87,15 +87,23 @@ If you installed earlier, refresh the Application Support copy and the `start` c
 python3 install.py
 ```
 
-The installer writes `start` into the repo, into Application Support, and into `~/.local/bin` when it can. From this folder you can always run `./start`.
+From this folder, run:
 
-Run the service:
+```bash
+./start
+```
+
+```bash
+./start window
+```
+
+`python3 start` is the wrong command: `start` is the launcher, not a Python file. That command prints `Run ./start instead of python3 start.` `python3 start.py` still works, but the documented commands are `start` and `start window`.
+
+After `python3 install.py`, open a **new Terminal**. The installer adds the Application Support folder to PATH in `~/.zshrc`, `~/.zprofile`, `~/.bashrc`, and `~/.bash_profile`, because macOS does not search `~/.local/bin` by default. Then:
 
 ```bash
 start
 ```
-
-Open the window:
 
 ```bash
 start window
