@@ -9,7 +9,7 @@ Live does **not** publish a “percent loaded” value. The number on screen is 
 Two pieces, both free, no Max for Live, no extra paid add-ons:
 
 1. **LoadWatcher** — a MIDI Remote Script (Python) that Live loads as a Control Surface. It sits beside the set. You do not drop a device onto a track.
-2. **Companion** — a small Python program you leave running. It shows the percentage in a always-on-top window, or in the terminal.
+2. **Companion** — a small Python program you leave running. It prints one line: `LOADING STATUS <percentage> <errors>`.
 
 The Remote Script only reads the set. It does not change tracks, clips, or devices.
 
@@ -17,7 +17,7 @@ The Remote Script only reads the set. It does not change tracks, clips, or devic
 
 - Ableton Live 11 or Live 12 (Python 3 Remote Scripts). Live 10 and earlier are not supported.
 - A normal Live install. Lite, Intro, Standard, and Suite can all use User Library Remote Scripts.
-- Python 3 on the computer for the companion and installer. The official python.org builds include Tk, which the window needs. On macOS, start with `python3`, not `python`. Apple’s `/usr/bin/python3` uses Tk 8.5, which can open a blank window; the companion then prints the error and falls back to the terminal. If Tk is missing, it also falls back to the terminal.
+- Python 3 on the computer for the companion and installer. The user-facing commands are `start` and `start window`; they call `python3`. On macOS, Apple’s `/usr/bin/python3` uses Tk 8.5, which cannot draw the window. `start window` then falls back to the same terminal line. If Tk is missing, it also falls back to the terminal.
 - Live 11 uses an older embedded Python. The Remote Script is written in that older syntax and ships as plain `.py` files.
 
 ## Install
@@ -81,57 +81,41 @@ Launchers written by the installer:
 
 ## Start
 
-On macOS, check which Python and Tk `python3` actually is:
-
-```bash
-python3 -c "import sys,tkinter; print(sys.executable); print(tkinter.TkVersion)"
-```
-
-If you installed earlier, refresh the Application Support copy and the launcher. A `git pull` does not update that copy:
+If you installed earlier, refresh the Application Support copy and the `start` command. A `git pull` does not update that copy:
 
 ```bash
 python3 install.py
 ```
 
-Then start from this folder, after Live is open with LoadWatcher selected:
+The installer writes `start` into the repo, into Application Support, and into `~/.local/bin` when it can. From this folder you can always run `./start`.
+
+Run the service:
 
 ```bash
-python3 start.py
+start
 ```
 
-Or use the installed launcher:
+Open the window:
 
 ```bash
-python3 "$HOME/Library/Application Support/AbletonLoadWatcher/app/start.py"
+start window
 ```
 
-```bash
-open "$HOME/Library/Application Support/AbletonLoadWatcher/start-load-watcher.command"
+Both commands print or show only:
+
+```text
+LOADING STATUS <percentage> <errors>
 ```
 
-Every start path refuses Tk older than 8.6 on macOS. Apple’s `/usr/bin/python3` reports Tk 8.5, which opens a blank window. In that case no window is opened: the terminal prints the error and keeps showing the estimate. Leave that running. It reconnects on its own if Live was not ready yet.
+`<percentage>` is the estimate, or `--` while Live is not connected. `<errors>` is the current problem list, or `none` if there are none. Example:
 
-A window is opened only when this `python3` has Tk 8.6 or newer, such as a python.org or Homebrew build.
-
-To keep it in the background with no window:
-
-```bash
-python3 start.py --background
+```text
+LOADING STATUS -- Waiting for Live
 ```
 
-The latest reading is always written to `status.json`. Terminal-only:
+Leave the command running. It reconnects on its own if Live was not ready yet. On this Mac, `python3` is Tk 8.5, so `start window` does not open a blank window; it keeps the same terminal line.
 
-```bash
-python3 start.py --headless
-```
-
-One reading, then exit:
-
-```bash
-python3 start.py --once
-```
-
-The Remote Script listens on `127.0.0.1:18765` only.
+The latest reading is also written to `status.json`. The Remote Script listens on `127.0.0.1:18765` only.
 
 ## How the percentage is computed
 
@@ -179,7 +163,7 @@ Then:
 - Missing samples keep the estimate below 100% even after the set looks settled
 - Repeated uses of the same file count once
 
-The window always says the number is an estimate.
+The status line is always an estimate, not a value Live reports.
 
 ## Known limits
 

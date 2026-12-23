@@ -13,6 +13,7 @@ if COMPANION not in sys.path:
 from watch import (  # noqa: E402
     content_is_too_small,
     force_terminal_if_tk_too_old,
+    format_line,
     unusable_tk_reason,
     window_is_off_screen,
 )
@@ -45,6 +46,28 @@ class GuiGuardTests(unittest.TestCase):
             force_terminal_if_tk_too_old(["--headless"]),
             ["--headless"],
         )
+
+    def test_status_line_waiting(self):
+        line = format_line(
+            {
+                "percent": None,
+                "connected": False,
+                "detail": "Waiting for Ableton Live and the LoadWatcher control surface.",
+            }
+        )
+        self.assertEqual(line, "LOADING STATUS -- Waiting for Live")
+
+    def test_status_line_ready_has_no_errors(self):
+        line = format_line(
+            {
+                "percent": 100,
+                "connected": True,
+                "fully_ready": True,
+                "status": "Estimate: ready",
+                "counts": {"missing": 0, "pending": 0},
+            }
+        )
+        self.assertEqual(line, "LOADING STATUS 100% none")
 
 
 if __name__ == "__main__":

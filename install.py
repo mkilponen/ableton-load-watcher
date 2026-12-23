@@ -22,7 +22,7 @@ from paths import (  # noqa: E402
 )
 
 SCRIPT_SRC = os.path.join(ROOT, "LoadWatcher")
-COPY_NAMES = ("LoadWatcher", "companion", "start.py", "install.py", "README.md")
+COPY_NAMES = ("LoadWatcher", "companion", "start.py", "start", "install.py", "README.md")
 
 
 def copy_tree(src, dst):
@@ -55,7 +55,52 @@ def install_companion():
             copy_tree(src, target)
         elif os.path.isfile(src):
             shutil.copy2(src, target)
+    start_cmd = os.path.join(app_dir, "start")
+    if os.path.isfile(start_cmd):
+        os.chmod(start_cmd, 0o755)
     return app_dir
+
+
+def start_command_body(app_dir):
+    start_py = os.path.join(app_dir, "start.py")
+    return (
+        "#!/bin/bash\n"
+        "set -euo pipefail\n"
+        'exec python3 "%s" "$@"\n' % start_py
+    )
+
+
+def path_bin_dirs():
+    home = os.path.expanduser("~")
+    dirs = [os.path.join(home, ".local", "bin")]
+    home_bin = os.path.join(home, "bin")
+    if os.path.isdir(home_bin):
+        dirs.append(home_bin)
+    path_parts = os.environ.get("PATH", "").split(os.pathsep)
+    for part in path_parts:
+        if part and os.path.isdir(part) and os.access(part, os.W_OK) and part not in dirs:
+            # Only add user-writable PATH dirs; never try to write system bins.
+            if part.startswith(home):
+                dirs.append(part)
+    return dirs
+
+
+def write_path_commands(app_dir):
+    written = []
+    body = start_command_body(app_dir)
+    data_dir = companion_data_dir()
+    targets = [os.path.join(data_dir, "start")]
+    if not sys.platform.startswith("win"):
+        for folder in path_bin_dirs():
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            targets.append(os.path.join(folder, "start"))
+    for target in targets:
+        with open(target, "w") as handle:
+            handle.write(body)
+        os.chmod(target, 0o755)
+        written.append(target)
+    return written
 
 
 def write_launchers(app_dir):
@@ -63,32 +108,14 @@ def write_launchers(app_dir):
     python = sys.executable
     start_py = os.path.join(app_dir, "start.py")
     written = []
+    written.extend(write_path_commands(app_dir))
     if sys.platform == "darwin":
         command_path = os.path.join(data_dir, "start-load-watcher.command")
         with open(command_path, "w") as handle:
             handle.write("#!/bin/bash\n")
             handle.write("set -euo pipefail\n")
             handle.write('cd "%s"\n' % app_dir)
-            handle.write('PY="%s"\n' % python)
-            handle.write('START="%s"\n' % start_py)
-            handle.write(
-                'TK="$("$PY" -c \'import tkinter; print(tkinter.TkVersion)\' 2>/dev/null || true)"\n'
-            )
-            handle.write('HEADLESS=0\n')
-            handle.write('if [ -z "$TK" ]; then\n')
-            handle.write("  HEADLESS=1\n")
-            handle.write("else\n")
-            handle.write(
-                '  HEADLESS="$("$PY" -c \'import sys; v=float(sys.argv[1]); print(1 if v < 8.6 else 0)\' "$TK")"\n'
-            )
-            handle.write("fi\n")
-            handle.write('if [ "$HEADLESS" = "1" ]; then\n')
-            handle.write('  echo "Tk ${TK:-missing} cannot draw the estimate window on macOS."\n')
-            handle.write('  echo "Python: $PY"\n')
-            handle.write('  echo "Not opening a window. Showing the estimate in this terminal."\n')
-            handle.write('  exec "$PY" "$START" --headless "$@"\n')
-            handle.write("fi\n")
-            handle.write('exec "$PY" "$START" "$@"\n')
+            handle.write('exec python3 "%s" "$@"\n' % start_py)
         os.chmod(command_path, 0o755)
         written.append(command_path)
     elif sys.platform.startswith("win"):
@@ -150,11 +177,10 @@ def main(argv=None):
     print("  2. Open Settings / Preferences -> Link, Tempo & MIDI.")
     print("  3. In a free Control Surface row, choose LoadWatcher.")
     print("  4. Leave Input and Output set to None.")
-    launcher = "python" if sys.platform.startswith("win") else "python3"
     print("  5. Start the companion:")
-    print('       %s "%s"' % (launcher, os.path.join(app_dir, "start.py")))
-    print("     or, to leave it in the background:")
-    print('       %s "%s" --background' % (launcher, os.path.join(app_dir, "start.py")))
+    print("       start")
+    print("     or open the window:")
+    print("       start window")
     return 0
 
 

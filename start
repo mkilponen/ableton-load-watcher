@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$ROOT/start.py" ]; then
+  APP="$ROOT"
+elif [ -f "$ROOT/app/start.py" ]; then
+  APP="$ROOT/app"
+else
+  APP="$ROOT"
+fi
+exec python3 "$APP/start.py" "$@"

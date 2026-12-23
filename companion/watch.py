@@ -145,10 +145,10 @@ def force_terminal_if_tk_too_old(argv):
     reason = unusable_tk_reason(sys.platform, tk_version)
     if not reason:
         return argv
-    print(reason)
-    print(gui_environment_text(tk_version))
-    print("Not opening a window. Showing the estimate in this terminal.")
-    sys.stdout.flush()
+    try:
+        append_log(reason)
+    except Exception:
+        pass
     argv.append("--headless")
     return argv
 
@@ -183,24 +183,50 @@ def content_is_too_small(width, height):
     return width < MIN_CONTENT_SIZE or height < MIN_CONTENT_SIZE
 
 
+def format_errors(result):
+    """Return the current problems, or 'none' if there are none."""
+    problems = []
+    if not result.get("connected"):
+        detail = result.get("detail") or ""
+        if "Lost the connection" in detail:
+            problems.append("Lost connection to Live")
+        else:
+            problems.append("Waiting for Live")
+    else:
+        status = result.get("status") or ""
+        if status == "Live busy":
+            problems.append("Live busy")
+        elif status == "Live dialog":
+            problems.append(result.get("dialog_message") or "Live dialog")
+        elif status == "Scanning":
+            problems.append("scan incomplete")
+        counts = result.get("counts") or {}
+        missing = int(counts.get("missing") or 0)
+        pending = int(counts.get("pending") or 0)
+        if missing:
+            names = []
+            for item in result.get("missing") or []:
+                name = item.get("name") or item.get("path") or "sample"
+                names.append(name)
+            if names:
+                problems.append("missing: %s" % ", ".join(names))
+            else:
+                problems.append("%s samples missing" % missing)
+        if pending:
+            problems.append("%s samples pending" % pending)
+        if not problems and not result.get("fully_ready"):
+            problems.append(status or "still loading")
+    if not problems:
+        return "none"
+    return "; ".join(problems)
+
+
 def format_line(result):
     if result.get("percent") is None:
         percent = "--"
     else:
         percent = "%s%%" % result["percent"]
-    counts = result.get("counts") or {}
-    return (
-        "Load estimate %s | %s | %s | samples %s ready, %s pending, %s missing | %s"
-        % (
-            percent,
-            result.get("status") or "",
-            result.get("song_name") or "no set",
-            counts.get("ready", 0),
-            counts.get("pending", 0),
-            counts.get("missing", 0),
-            result.get("detail") or "",
-        )
-    )
+    return "LOADING STATUS %s %s" % (percent, format_errors(result))
 
 
 class WatcherApp(object):
@@ -255,14 +281,10 @@ class WatcherApp(object):
             self._stop.wait(POLL_SECONDS)
 
     def fallback_to_terminal(self, message):
-        print(message)
-        print(gui_environment_text())
-        print("Falling back to the terminal display.")
-        sys.stdout.flush()
         try:
             append_log(message.replace("\n", " "))
-        except Exception as exc:
-            print("Could not write the companion log: %s" % exc)
+        except Exception:
+            pass
         self.headless = True
         self.run_headless()
 
@@ -274,8 +296,6 @@ class WatcherApp(object):
             self.fallback_to_terminal("Tk is not available: %s" % exc)
             return
 
-        print(gui_environment_text(getattr(tk, "TkVersion", None)))
-        sys.stdout.flush()
         reason = unusable_tk_reason(sys.platform, getattr(tk, "TkVersion", None))
         if reason:
             self.fallback_to_terminal(reason)
@@ -286,7 +306,10 @@ class WatcherApp(object):
             root = tk.Tk()
             self._run_gui_window(root, tk, ttk)
         except Exception:
-            traceback.print_exc()
+            try:
+                append_log(traceback.format_exc().replace("\n", " "))
+            except Exception:
+                pass
             if root is not None:
                 try:
                     root.destroy()
@@ -295,101 +318,33 @@ class WatcherApp(object):
             self.fallback_to_terminal("The estimate window could not be drawn.")
 
     def _run_gui_window(self, root, tk, ttk):
-        root.title("Ableton load estimate")
+        root.title("LOADING STATUS")
         root.attributes("-topmost", True)
-        window_w, window_h = 420, 280
+        window_w, window_h = 720, 80
         root.geometry("%dx%d+80+80" % (window_w, window_h))
-        root.minsize(360, 240)
+        root.minsize(360, 56)
 
-        # Explicit colours so labels stay readable if macOS is in dark mode
-        # and the Tk theme would otherwise paint text the same as the window.
         bg = "#f4f4f4"
         fg = "#1a1a1a"
-        muted = "#555555"
         root.configure(bg=bg)
 
-        percent_var = tk.StringVar(value="--")
-        status_var = tk.StringVar(value="Waiting for Live")
-        detail_var = tk.StringVar(
-            value="Waiting for Ableton Live and the LoadWatcher control surface."
-        )
-        meta_var = tk.StringVar(value="No set  ·  Live ?")
-        samples_var = tk.StringVar(
-            value="Tracks 0  ·  clips 0  ·  samples 0 ready / 0 pending / 0 missing"
-        )
-        # Keep the variables alive for the life of the window.
-        self._gui_vars = (percent_var, status_var, detail_var, meta_var, samples_var)
+        line_var = tk.StringVar(value=format_line(self.result))
+        self._gui_vars = (line_var,)
 
         frame = tk.Frame(root, bg=bg)
         frame.pack(fill="both", expand=True)
-
-        pad = {"padx": 12, "pady": 4}
-        tk.Label(frame, text="Load estimate", font=("TkDefaultFont", 11), bg=bg, fg=fg).pack(
-            **pad
-        )
         tk.Label(
             frame,
-            textvariable=percent_var,
-            font=("TkDefaultFont", 36, "bold"),
+            textvariable=line_var,
+            font=("TkDefaultFont", 16, "bold"),
             bg=bg,
             fg=fg,
-        ).pack()
-        tk.Label(
-            frame,
-            text="Estimate, not a value Live reports",
-            bg=bg,
-            fg=muted,
-        ).pack()
-        bar = ttk.Progressbar(frame, maximum=100, mode="determinate")
-        bar.pack(fill="x", padx=16, pady=8)
-        tk.Label(
-            frame,
-            textvariable=status_var,
-            font=("TkDefaultFont", 12, "bold"),
-            bg=bg,
-            fg=fg,
-        ).pack(**pad)
-        tk.Label(
-            frame,
-            textvariable=detail_var,
-            wraplength=380,
-            justify="center",
-            bg=bg,
-            fg=fg,
-        ).pack(**pad)
-        tk.Label(
-            frame,
-            textvariable=samples_var,
-            wraplength=380,
-            justify="center",
-            bg=bg,
-            fg=fg,
-        ).pack(**pad)
-        tk.Label(frame, textvariable=meta_var, bg=bg, fg=muted).pack(**pad)
+            anchor="w",
+            justify="left",
+        ).pack(fill="both", expand=True, padx=12, pady=12)
 
         def apply_result(result):
-            if result.get("percent") is None:
-                percent_var.set("--")
-                bar["value"] = 0
-            else:
-                percent_var.set("%s%%" % result["percent"])
-                bar["value"] = result["percent"]
-            status_var.set(result.get("status") or "Waiting for Live")
-            detail_var.set(result.get("detail") or "")
-            counts = result.get("counts") or {}
-            samples_var.set(
-                "Tracks %s  ·  clips %s  ·  samples %s ready / %s pending / %s missing"
-                % (
-                    counts.get("tracks", 0),
-                    counts.get("clips", 0),
-                    counts.get("ready", 0),
-                    counts.get("pending", 0),
-                    counts.get("missing", 0),
-                )
-            )
-            song = result.get("song_name") or "No set"
-            version = result.get("live_version") or "?"
-            meta_var.set("%s  ·  Live %s" % (song, version))
+            line_var.set(format_line(result))
 
         def redraw_macos():
             # Tk Aqua can map a blank window until the geometry changes.
@@ -404,9 +359,10 @@ class WatcherApp(object):
             root.update()
 
         def fail_gui(exc):
-            traceback.print_exc()
-            print("The estimate window hit an error: %s" % exc)
-            sys.stdout.flush()
+            try:
+                append_log("window error: %s" % exc)
+            except Exception:
+                pass
             self._gui_error = True
             try:
                 root.destroy()
@@ -467,7 +423,7 @@ class WatcherApp(object):
             and child.winfo_width() > 1
             and child.winfo_height() > 1
         ]
-        if len(visible) < 3:
+        if len(visible) < 1:
             raise RuntimeError("estimate window opened with no visible content")
         if sys.platform == "darwin":
             root.lift()
@@ -514,6 +470,12 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(
         description="Watch Ableton Live and show an estimated set/sample load percentage."
     )
+    parser.add_argument(
+        "mode",
+        nargs="?",
+        choices=("window",),
+        help="Use window mode. The default is the terminal service.",
+    )
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument(
@@ -536,11 +498,20 @@ def parse_args(argv):
 
 def main(argv=None):
     raw = list(argv if argv is not None else sys.argv[1:])
-    raw = force_terminal_if_tk_too_old(raw)
-    args = parse_args(raw)
+    want_window = bool(raw and raw[0] == "window")
+    if want_window:
+        raw = raw[1:]
+    if want_window:
+        raw = force_terminal_if_tk_too_old(raw)
+    args = parse_args((["window"] if want_window else []) + raw)
     if args.background and not args.once:
         daemonize()
         args.headless = True
+    if not want_window:
+        args.headless = True
+    if "--headless" in raw:
+        args.headless = True
+        want_window = False
     write_pid()
     app = WatcherApp(args.host, args.port, headless=args.headless or args.background)
     try:
@@ -552,9 +523,8 @@ def main(argv=None):
                 time.sleep(POLL_SECONDS)
                 result = app.step()
             print(format_line(result))
-            print(json.dumps(result, indent=2, sort_keys=True))
             return 0
-        if app.headless:
+        if app.headless or not want_window:
             app.run_headless()
         else:
             app.run_gui()
