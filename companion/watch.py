@@ -199,38 +199,84 @@ class WatcherApp(object):
         root = tk.Tk()
         root.title("Ableton load estimate")
         root.attributes("-topmost", True)
-        root.geometry("420x280")
+        window_w, window_h = 420, 280
+        root.geometry("%dx%d" % (window_w, window_h))
         root.minsize(360, 240)
+
+        # Explicit colours so labels stay readable if macOS is in dark mode
+        # and the Tk theme would otherwise paint text the same as the window.
+        bg = "#f4f4f4"
+        fg = "#1a1a1a"
+        muted = "#555555"
+        root.configure(bg=bg)
 
         percent_var = tk.StringVar(value="--")
         status_var = tk.StringVar(value="Waiting for Live")
-        detail_var = tk.StringVar(value="The number is an estimate, not a Live API value.")
-        meta_var = tk.StringVar(value="")
-        samples_var = tk.StringVar(value="")
+        detail_var = tk.StringVar(
+            value="Waiting for Ableton Live and the LoadWatcher control surface."
+        )
+        meta_var = tk.StringVar(value="No set  ·  Live ?")
+        samples_var = tk.StringVar(
+            value="Tracks 0  ·  clips 0  ·  samples 0 ready / 0 pending / 0 missing"
+        )
+        # Keep the variables alive for the life of the window.
+        self._gui_vars = (percent_var, status_var, detail_var, meta_var, samples_var)
+
+        frame = tk.Frame(root, bg=bg)
+        frame.pack(fill="both", expand=True)
 
         pad = {"padx": 12, "pady": 4}
-        ttk.Label(root, text="Load estimate", font=("TkDefaultFont", 11)).pack(**pad)
-        ttk.Label(root, textvariable=percent_var, font=("TkDefaultFont", 36, "bold")).pack()
-        ttk.Label(root, text="Estimate, not a value Live reports", foreground="#666").pack()
-        bar = ttk.Progressbar(root, maximum=100, mode="determinate")
+        tk.Label(frame, text="Load estimate", font=("TkDefaultFont", 11), bg=bg, fg=fg).pack(
+            **pad
+        )
+        tk.Label(
+            frame,
+            textvariable=percent_var,
+            font=("TkDefaultFont", 36, "bold"),
+            bg=bg,
+            fg=fg,
+        ).pack()
+        tk.Label(
+            frame,
+            text="Estimate, not a value Live reports",
+            bg=bg,
+            fg=muted,
+        ).pack()
+        bar = ttk.Progressbar(frame, maximum=100, mode="determinate")
         bar.pack(fill="x", padx=16, pady=8)
-        ttk.Label(root, textvariable=status_var, font=("TkDefaultFont", 12, "bold")).pack(**pad)
-        ttk.Label(root, textvariable=detail_var, wraplength=380, justify="center").pack(**pad)
-        ttk.Label(root, textvariable=samples_var, wraplength=380, justify="center").pack(**pad)
-        ttk.Label(root, textvariable=meta_var, foreground="#666").pack(**pad)
+        tk.Label(
+            frame,
+            textvariable=status_var,
+            font=("TkDefaultFont", 12, "bold"),
+            bg=bg,
+            fg=fg,
+        ).pack(**pad)
+        tk.Label(
+            frame,
+            textvariable=detail_var,
+            wraplength=380,
+            justify="center",
+            bg=bg,
+            fg=fg,
+        ).pack(**pad)
+        tk.Label(
+            frame,
+            textvariable=samples_var,
+            wraplength=380,
+            justify="center",
+            bg=bg,
+            fg=fg,
+        ).pack(**pad)
+        tk.Label(frame, textvariable=meta_var, bg=bg, fg=muted).pack(**pad)
 
-        def refresh():
-            if self._stop.is_set():
-                root.destroy()
-                return
-            result = self.step()
+        def apply_result(result):
             if result.get("percent") is None:
                 percent_var.set("--")
                 bar["value"] = 0
             else:
                 percent_var.set("%s%%" % result["percent"])
                 bar["value"] = result["percent"]
-            status_var.set(result.get("status") or "")
+            status_var.set(result.get("status") or "Waiting for Live")
             detail_var.set(result.get("detail") or "")
             counts = result.get("counts") or {}
             samples_var.set(
@@ -246,15 +292,58 @@ class WatcherApp(object):
             song = result.get("song_name") or "No set"
             version = result.get("live_version") or "?"
             meta_var.set("%s  ·  Live %s" % (song, version))
+
+        def redraw_macos():
+            # Tk Aqua can map a blank window until the geometry changes.
+            if sys.platform != "darwin":
+                return
+            try:
+                root.update_idletasks()
+                width = max(root.winfo_width(), window_w)
+                height = max(root.winfo_height(), window_h)
+                root.geometry("%dx%d" % (width + 1, height))
+                root.geometry("%dx%d" % (width, height))
+                root.lift()
+                root.update()
+            except tk.TclError:
+                pass
+
+        def refresh():
+            if self._stop.is_set():
+                root.destroy()
+                return
+            result = self.step()
+            apply_result(result)
+            root.after(int(POLL_SECONDS * 1000), refresh)
+
+        def start_refresh():
+            # Paint the waiting state first. Polling Live can block the UI thread.
+            apply_result(self.result)
+            try:
+                root.update_idletasks()
+                root.update()
+            except tk.TclError:
+                return
+            redraw_macos()
             root.after(int(POLL_SECONDS * 1000), refresh)
 
         def on_close():
             self.stop()
             root.destroy()
 
+        apply_result(self.result)
         root.protocol("WM_DELETE_WINDOW", on_close)
         append_log("companion started with window")
-        root.after(50, refresh)
+        try:
+            root.update_idletasks()
+            root.update()
+        except tk.TclError:
+            pass
+        if sys.platform == "darwin":
+            root.lift()
+            root.after(10, lambda: root.geometry("%dx%d" % (window_w + 1, window_h)))
+            root.after(20, lambda: root.geometry("%dx%d" % (window_w, window_h)))
+        root.after(50, start_refresh)
         root.mainloop()
 
 
