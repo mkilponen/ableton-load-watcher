@@ -69,12 +69,12 @@ class PlaylistTests(unittest.TestCase):
 
     def test_save_dialog_script_presses_discard_buttons(self):
         script = save_dialog_script()
-        self.assertIn('"No"', script)
-        self.assertIn("Don't Save", script)
+        self.assertIn('button "Don\'t Save"', script)
+        self.assertNotIn('button "No"', script)
+        self.assertNotIn("button buttonName", script)
         self.assertIn('process "Live"', script)
         self.assertIn("entire contents", script)
         self.assertIn("window i", script)
-        self.assertIn("describeLive", script)
 
     def test_dismiss_continues_when_dialog_does_not_appear(self):
         calls = []

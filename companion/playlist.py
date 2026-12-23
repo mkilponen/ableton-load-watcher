@@ -16,7 +16,7 @@ CONTROL_HOST = "127.0.0.1"
 CONTROL_PORT = 18766
 SAVE_DIALOG_WAIT_SECONDS = 8.0
 SAVE_DIALOG_POLL_SECONDS = 0.25
-DISCARD_BUTTONS = ("No", "Don't Save", "Don't save", "Don’t Save", "Don’t save")
+DISCARD_BUTTON = "Don't Save"
 
 
 def playlist_state_path(platform=None):
@@ -90,64 +90,52 @@ def next_index(current, count):
     return (int(current) + 1) % int(count)
 
 
-def _applescript_list(values):
-    parts = ['"%s"' % value.replace('"', '\\"') for value in values]
-    return "{" + ", ".join(parts) + "}"
-
-
 def save_dialog_script():
-    """AppleScript that finds Live's save-changes dialog and presses discard.
+    """AppleScript that clicks Live's Don't Save button.
 
-    Live dialogs often expose nested buttons, and window names can be blank.
-    Search every window and its entire contents instead of a direct button of
-    the window. Use indexed windows: `repeat with w in windows` is unreliable.
+    Use a quoted button name. `button buttonName` is not valid AppleScript
+    and fails with Expected "then" but found identifier.
     """
-    buttons = _applescript_list(DISCARD_BUTTONS)
+    button = DISCARD_BUTTON.replace('"', '\\"')
     return """
-on clickDiscard(targetItem, buttonNames)
-  repeat with buttonName in buttonNames
-    try
-      if exists button buttonName of targetItem then
-        click button buttonName of targetItem
-        return true
-      end if
-    end try
-  end repeat
-  try
-    set elems to entire contents of targetItem
-    repeat with e in elems
+tell application "System Events"
+  if not (exists process "Live") then
+    return "no-live"
+  end if
+  tell process "Live"
+    set frontmost to true
+    set windowCount to count of windows
+    repeat with i from 1 to windowCount
+      set w to window i
       try
-        set elemName to name of e as text
-        repeat with buttonName in buttonNames
-          if elemName is (buttonName as text) then
-            click e
-            return true
-          end if
+        if exists button "%s" of w then
+          click button "%s" of w
+          return "clicked"
+        end if
+      end try
+      try
+        set elems to entire contents of w
+        repeat with e in elems
+          try
+            if (name of e as text) is "%s" then
+              click e
+              return "clicked"
+            end if
+          end try
         end repeat
       end try
     end repeat
-  end try
-  return false
-end clickDiscard
-
-on describeLive(liveProc)
-  set windowBits to {}
-  set buttonBits to {}
-  set textBits to {}
-  try
-    set windowCount to count of windows of liveProc
-  on error
-    return "windows=unreadable"
-  end try
-  repeat with i from 1 to windowCount
-    try
-      set w to window i of liveProc
-      set windowName to ""
+    set windowBits to {}
+    set buttonBits to {}
+    set textBits to {}
+    repeat with i from 1 to windowCount
       try
-        set windowName to name of w as text
-      end try
-      set end of windowBits to (i as text) & ":" & windowName
-      try
+        set w to window i
+        set windowName to ""
+        try
+          set windowName to name of w as text
+        end try
+        set end of windowBits to ((i as text) & ":" & windowName)
         set elems to entire contents of w
         repeat with e in elems
           try
@@ -157,7 +145,7 @@ on describeLive(liveProc)
               try
                 set elemRole to role of e as text
               end try
-              if elemRole is "AXButton" or elemRole is "button" then
+              if elemRole is "AXButton" then
                 set end of buttonBits to elemName
               else
                 set end of textBits to elemName
@@ -166,60 +154,24 @@ on describeLive(liveProc)
           end try
         end repeat
       end try
-    end try
-  end repeat
-  set AppleScript's text item delimiters to ","
-  set windowText to windowBits as text
-  set buttonText to buttonBits as text
-  set seenText to textBits as text
-  set AppleScript's text item delimiters to ""
-  return "windows=" & windowText & " buttons=" & buttonText & " texts=" & seenText
-end describeLive
-
-tell application "System Events"
-  set liveProc to missing value
-  if exists process "Live" then
-    set liveProc to process "Live"
-  else
-    repeat with p in processes
-      try
-        set procName to name of p as text
-        if procName is "Live" or procName contains "Ableton" or procName contains "Live" then
-          set liveProc to p
-          exit repeat
-        end if
-      end try
     end repeat
-  end if
-  if liveProc is missing value then
-    return "no-live"
-  end if
-  tell liveProc
-    set frontmost to true
-    set buttonNames to %s
-    set windowCount to count of windows
-    repeat with i from 1 to windowCount
-      set w to window i
-      if my clickDiscard(w, buttonNames) then
-        return "clicked"
-      end if
-      try
-        set sheetCount to count of sheets of w
-        repeat with s from 1 to sheetCount
-          if my clickDiscard(sheet s of w, buttonNames) then
-            return "clicked"
-          end if
-        end repeat
-      end try
-    end repeat
-    return "none|" & my describeLive(liveProc)
+    set AppleScript's text item delimiters to ","
+    set windowText to windowBits as text
+    set buttonText to buttonBits as text
+    set seenText to textBits as text
+    set AppleScript's text item delimiters to ""
+    return "none|windows=" & windowText & " buttons=" & buttonText & " texts=" & seenText
   end tell
 end tell
-""" % buttons
+""" % (
+        button,
+        button,
+        button,
+    )
 
 
 def dismiss_save_dialog(platform=None, runner=None, sleeper=None, waiter=None):
-    """Press No / Don't Save if Live asks to save. Continue if the dialog never appears.
+    """Press Don't Save if Live asks to save. Continue if the dialog never appears.
 
     The Remote Script cannot dismiss this dialog. macOS UI scripting through
     System Events needs Accessibility permission for the app that runs the watcher.
@@ -246,11 +198,13 @@ def dismiss_save_dialog(platform=None, runner=None, sleeper=None, waiter=None):
 
 def _run_osascript(script):
     proc = subprocess.Popen(
-        ["osascript", "-e", script],
+        ["osascript"],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    out, err = proc.communicate()
+    payload = script.encode("utf-8")
+    out, err = proc.communicate(payload)
     if isinstance(out, bytes):
         out = out.decode("utf-8", "replace")
     if isinstance(err, bytes):
