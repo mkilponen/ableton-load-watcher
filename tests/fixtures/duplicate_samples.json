@@ -1,0 +1,57 @@
+{
+  "type": "snapshot",
+  "v": 1,
+  "seq": 3,
+  "tick": 12,
+  "live_version": "12.1.0",
+  "dialog_message": "",
+  "open_dialog_count": 0,
+  "song": {
+    "name": "Demo Set",
+    "file_path": "/tmp/Demo Project/Demo Set.als",
+    "track_count": 2,
+    "return_count": 2,
+    "scene_count": 8,
+    "session_clips": 3,
+    "arrangement_clips": 0,
+    "audio_clips": 3,
+    "midi_clips": 0
+  },
+  "samples": [
+    {
+      "kind": "clip",
+      "track": "Audio",
+      "device": "",
+      "name": "Kick A",
+      "path": "/tmp/Demo Project/Samples/kick.wav",
+      "length": 44100,
+      "sample_rate": 44100.0
+    },
+    {
+      "kind": "clip",
+      "track": "Audio",
+      "device": "",
+      "name": "Kick B",
+      "path": "/tmp/Demo Project/Samples/../Samples/kick.wav",
+      "length": 44100,
+      "sample_rate": 44100.0
+    },
+    {
+      "kind": "device",
+      "track": "Drums",
+      "device": "Simpler",
+      "name": "Simpler",
+      "path": "/tmp/Demo Project/Samples/kick.wav",
+      "length": 44100,
+      "sample_rate": 44100.0
+    }
+  ],
+  "scan": {
+    "complete": true,
+    "truncated": false,
+    "errors": 0,
+    "device_count": 1,
+    "sample_refs": 3,
+    "elapsed_ms": 7
+  }
+}

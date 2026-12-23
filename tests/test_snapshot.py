@@ -10,7 +10,7 @@ SCRIPT = os.path.join(ROOT, "LoadWatcher")
 if SCRIPT not in sys.path:
     sys.path.insert(0, SCRIPT)
 
-from snapshot import collect_snapshot  # noqa: E402
+from snapshot import MAX_CLIPS_PER_TRACK, collect_snapshot  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fakes import FakeApp, Obj, audio_clip, midi_clip, rack, simpler, slot, track  # noqa: E402
@@ -96,6 +96,36 @@ class SnapshotTests(unittest.TestCase):
         )
         snap = collect_snapshot(song, FakeApp())
         self.assertEqual(snap["samples"], [])
+
+    def test_snapshot_is_versioned_and_timed(self):
+        song = Obj(
+            name="Timed",
+            file_path="/tmp/Timed.als",
+            tracks=[],
+            return_tracks=[],
+            master_track=None,
+            scenes=[],
+        )
+        snap = collect_snapshot(song, FakeApp(), tick=2)
+        self.assertEqual(snap["type"], "snapshot")
+        self.assertEqual(snap["v"], 1)
+        self.assertIn("seq", snap)
+        self.assertIn("timestamp", snap)
+        self.assertIn("monotonic", snap)
+
+    def test_clip_list_overflow_marks_scan_incomplete(self):
+        slots = [slot(None) for _ in range(MAX_CLIPS_PER_TRACK + 1)]
+        song = Obj(
+            name="Huge",
+            file_path="/tmp/Huge.als",
+            tracks=[track("Audio", slots=slots)],
+            return_tracks=[],
+            master_track=None,
+            scenes=[],
+        )
+        snap = collect_snapshot(song, FakeApp())
+        self.assertFalse(snap["scan"]["complete"])
+        self.assertTrue(snap["scan"]["truncated"])
 
 
 if __name__ == "__main__":

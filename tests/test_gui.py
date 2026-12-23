@@ -17,6 +17,7 @@ from watch import (  # noqa: E402
     format_line,
     unusable_tk_reason,
     window_is_off_screen,
+    write_json,
 )
 
 
@@ -99,6 +100,33 @@ class GuiGuardTests(unittest.TestCase):
         self.assertEqual(line, "LOADING STATUS 40% Live busy; 1 samples pending")
         self.assertNotIn("Gone", line)
         self.assertNotIn("missing", line.lower())
+
+    def test_status_line_can_report_unknown_samples(self):
+        line = format_line(
+            {
+                "percent": 55,
+                "connected": True,
+                "fully_ready": False,
+                "status": "Samples unknown",
+                "counts": {"missing": 0, "pending": 0, "unknown": 2},
+            }
+        )
+        self.assertEqual(line, "LOADING STATUS 55% 2 samples unknown")
+
+    def test_atomic_status_write_replaces_file(self):
+        folder = os.path.join(ROOT, "tests")
+        path = os.path.join(folder, "_status_write_test.json")
+        try:
+            write_json(path, {"percent": 10})
+            write_json(path, {"percent": 20})
+            with open(path, "r") as handle:
+                payload = handle.read()
+            self.assertIn('"percent": 20', payload)
+            self.assertFalse(os.path.exists(path + ".tmp"))
+        finally:
+            for candidate in (path, path + ".tmp"):
+                if os.path.exists(candidate):
+                    os.remove(candidate)
 
     def test_python3_start_asks_for_dot_slash_start(self):
         proc = subprocess.Popen(

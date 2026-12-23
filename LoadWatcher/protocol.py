@@ -10,9 +10,11 @@ from __future__ import absolute_import, unicode_literals
 import json
 
 PROTOCOL_VERSION = 1
+SCRIPT_VERSION = "1.1.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
+CAPABILITIES = ("snapshots", "status", "goodbye")
 
 
 def encode_message(payload):
@@ -40,6 +42,7 @@ class LineBuffer(object):
     def __init__(self, max_bytes=MAX_MESSAGE_BYTES):
         self._buf = b""
         self._max_bytes = max_bytes
+        self.errors = 0
 
     def feed(self, data):
         if not data:
@@ -47,6 +50,7 @@ class LineBuffer(object):
         self._buf += data
         if len(self._buf) > self._max_bytes:
             self._buf = b""
+            self.errors += 1
             raise ValueError("message exceeded size limit")
         messages = []
         while True:
@@ -56,5 +60,9 @@ class LineBuffer(object):
             line = self._buf[:index]
             self._buf = self._buf[index + 1 :]
             if line.strip():
-                messages.append(decode_message(line))
+                try:
+                    messages.append(decode_message(line))
+                except ValueError:
+                    # Keep later complete lines. One bad object must not drop the stream.
+                    self.errors += 1
         return messages

@@ -160,18 +160,26 @@ The companion classifies each unique sample file as:
 - **ready** — path present, file found on disk (when the path can be checked), Live reports a length greater than 0, **and** the snapshot has stayed unchanged while Live keeps answering
 - **pending** — path present, but Live still reports no usable length, or a length is present while the set or waveforms are still settling
 - **missing** — empty path, or the file is not on disk
+- **unknown** — the path could not be resolved, or the disk check itself failed. Unknown is not treated as missing
 
 Then:
 
 - Structure score (30% of the estimate): Live answered, the scan finished, clip and sample counts have stopped growing, and the snapshot has been unchanged for several readings
-- Sample score (70%): ready samples count fully, pending samples count as 0.35, missing samples count as 0
+- Sample score (70%): ready samples count fully, pending samples count as 0.35, unknown samples count as 0.20, missing samples count as 0
 - If the set has no observed samples, the sample score is 100% once the scan is complete
 - The first snapshot after a set opens is capped at **25%**. While Live is busy, a dialog is open, or the snapshot is still changing, the estimate stays at **40% or below**
 - The estimate stays at **99% or below** until the snapshot is stable and every observed sample is ready
 - Missing samples keep the estimate below 100% even after the set looks settled. They are not named or listed on the status line.
-- Repeated uses of the same file count once
+- Repeated uses of the same file count once. Paths are normalized before that comparison. On macOS the comparison ignores case
+- `status.json` also stores a confidence score for how complete the observation is. That score is not printed on the status line
 
-The status line is always an estimate, not a value Live reports.
+The status line is always an estimate, not a value Live reports. **100% means the observed indicators stayed settled.** It does not prove that every plugin, device, or audio process inside Live has finished starting.
+
+## Protocol notes
+
+The Remote Script and companion still use localhost JSON Lines, protocol version 1. Snapshots now carry a sequence number, wall-clock time, and a monotonic timestamp. The companion uses the monotonic clock to judge stale snapshots. A hello may include client name and capabilities; an older `{"cmd":"hello","v":1}` is still accepted. The companion sends `goodbye` when it can. If a snapshot cannot be sent because the previous bytes are still queued, that snapshot is skipped. Diagnostic counters live in the snapshot and in `status.json`. They are not printed.
+
+While a companion is connected, snapshots stay at the previous cadence during change and slow down after the set looks unchanged. No companion means no snapshots.
 
 ## Known limits
 
@@ -181,10 +189,11 @@ The status line is always an estimate, not a value Live reports.
 - Max for Live devices are not required and are not used.
 - A custom User Library path must be passed to the installer.
 - Cloud placeholders (for example iCloud files that are not downloaded) may look present on disk while Live still treats them as offline.
-- Very large sets can truncate a scan. The companion then refuses to call the set fully ready.
+- Very large sets can truncate a scan. A clip list longer than the walk limit also marks the scan incomplete. The companion then refuses to call the set fully ready.
 - Plugin load time is invisible. A set can show a high estimate while a plugin is still starting.
 - Live may freeze the script during set open. Silence is treated as “Live busy”, not as 100%.
 - The companion needs Python 3. Live’s own embedded Python is used only by the Remote Script.
+- `status.json` is written to a temporary file and then replaced, so a reader should not see a half-written document.
 
 ## Uninstall
 

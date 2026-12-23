@@ -8,11 +8,13 @@ Object Model. This module turns observed snapshots into a labelled estimate.
 from __future__ import absolute_import, unicode_literals
 
 import os
+import sys
 
 STABLE_SNAPSHOTS = 6
 STRUCTURE_WEIGHT = 0.30
 SAMPLE_WEIGHT = 0.70
 PENDING_CREDIT = 0.35
+UNKNOWN_CREDIT = 0.20
 UNRESPONSIVE_SECONDS = 1.6
 LOADING_DIALOG_MARKERS = ("load", "opening", "import", "analys")
 FIRST_SNAPSHOT_CAP = 25
@@ -32,14 +34,34 @@ def _int(value, default=-1):
         return default
 
 
-def resolve_sample_path(path, song_path):
-    """Return an absolute path when the companion can form one."""
+def normalize_sample_path(path):
+    """Normalize separators and dots before any disk comparison."""
     path = _text(path)
     if not path:
         return ""
+    path = path.replace("\\", os.sep).replace("/", os.sep)
+    return os.path.normpath(path)
+
+
+def path_compare_key(path, platform=None):
+    """Key used to collapse duplicate references. macOS compares without case."""
+    path = normalize_sample_path(path)
+    if not path:
+        return ""
+    platform = platform or sys.platform
+    if platform == "darwin" or str(platform).startswith("win"):
+        return path.lower()
+    return path
+
+
+def resolve_sample_path(path, song_path):
+    """Return an absolute path when the companion can form one."""
+    path = normalize_sample_path(path)
+    if not path:
+        return ""
     if os.path.isabs(path):
-        return os.path.normpath(path)
-    song_path = _text(song_path)
+        return path
+    song_path = normalize_sample_path(song_path)
     if song_path:
         base = os.path.dirname(song_path)
         return os.path.normpath(os.path.join(base, path))
@@ -57,17 +79,20 @@ def default_disk_exists(path):
 
 
 def classify_sample(sample, song_path="", disk_exists=None):
-    """Classify one sample reference as ready, pending, or missing."""
+    """Classify one sample reference as ready, pending, missing, or unknown."""
     if disk_exists is None:
         disk_exists = default_disk_exists
     path = _text(sample.get("path"))
     length = _int(sample.get("length"), -1)
     resolved = resolve_sample_path(path, song_path)
     exists = None
-    if resolved:
-        exists = disk_exists(resolved)
-    elif not path:
+    unresolved = False
+    if not path:
         exists = False
+    elif resolved and os.path.isabs(resolved):
+        exists = disk_exists(resolved)
+    else:
+        unresolved = True
 
     if not path:
         status = "missing"
@@ -75,6 +100,9 @@ def classify_sample(sample, song_path="", disk_exists=None):
     elif exists is False:
         status = "missing"
         reason = "sample file is not on disk"
+    elif unresolved or exists is None:
+        status = "unknown"
+        reason = "sample path could not be classified reliably"
     elif length <= 0:
         status = "pending"
         reason = "Live has no sample length yet"
@@ -97,11 +125,11 @@ def classify_sample(sample, song_path="", disk_exists=None):
 
 def unique_samples(classified):
     """Collapse repeated references to the same file, keeping the worst status."""
-    rank = {"missing": 0, "pending": 1, "ready": 2}
+    rank = {"missing": 0, "unknown": 1, "pending": 2, "ready": 3}
     by_key = {}
     anonymous = 0
     for item in classified:
-        key = item.get("resolved_path") or item.get("path")
+        key = path_compare_key(item.get("resolved_path") or item.get("path"))
         if not key:
             anonymous += 1
             key = "missing:%s:%s:%s" % (
@@ -164,6 +192,7 @@ class LoadEstimator(object):
     def __init__(self, disk_exists=None, stable_needed=STABLE_SNAPSHOTS):
         self.disk_exists = disk_exists or default_disk_exists
         self.stable_needed = stable_needed
+        self._path_cache = {}
         self.reset()
 
     def reset(self):
@@ -173,6 +202,17 @@ class LoadEstimator(object):
         self._peak_samples = 0
         self._set_key = None
         self._last_result = None
+        self._path_cache = {}
+        self._last_seq = None
+
+    def _cached_resolve(self, path, song_path):
+        key = (_text(path), _text(song_path))
+        cached = self._path_cache.get(key)
+        if cached is not None:
+            return cached
+        resolved = resolve_sample_path(path, song_path)
+        self._path_cache[key] = resolved
+        return resolved
 
     def update(self, snapshot=None, connected=False, seconds_since_snapshot=None):
         if not connected or snapshot is None:
@@ -188,6 +228,19 @@ class LoadEstimator(object):
             self.reset()
             self._set_key = set_key
 
+        seq = snapshot.get("seq")
+        if seq is not None:
+            try:
+                seq = int(seq)
+            except (TypeError, ValueError):
+                seq = None
+        if seq is not None and self._last_seq is not None and seq < self._last_seq:
+            # Sequence went backwards: Live or the Remote Script started a new session.
+            self.reset()
+            self._set_key = set_key
+        if seq is not None:
+            self._last_seq = seq
+
         fingerprint = snapshot_fingerprint(snapshot)
         if fingerprint == self._fingerprint:
             self._stable_count += 1
@@ -202,10 +255,13 @@ class LoadEstimator(object):
         if len(sample_refs) > self._peak_samples:
             self._peak_samples = len(sample_refs)
 
-        classified = [
-            classify_sample(sample, song.get("file_path"), self.disk_exists)
-            for sample in sample_refs
-        ]
+        classified = []
+        for sample in sample_refs:
+            item = classify_sample(sample, song.get("file_path"), self.disk_exists)
+            cached_path = self._cached_resolve(sample.get("path"), song.get("file_path"))
+            if cached_path:
+                item["resolved_path"] = cached_path
+            classified.append(item)
         unique = unique_samples(classified)
 
         scan = snapshot.get("scan") or {}
@@ -236,6 +292,7 @@ class LoadEstimator(object):
         ready = [item for item in unique if item["status"] == "ready"]
         pending = [item for item in unique if item["status"] == "pending"]
         missing = [item for item in unique if item["status"] == "missing"]
+        unknown = [item for item in unique if item["status"] == "unknown"]
 
         structure = self._structure_score(
             clip_total=clip_total,
@@ -259,6 +316,7 @@ class LoadEstimator(object):
             and scan_complete
             and not pending
             and not missing
+            and not unknown
             and not unresponsive
             and not dialog_loading
         )
@@ -282,6 +340,7 @@ class LoadEstimator(object):
             ready=ready,
             pending=pending,
             missing=missing,
+            unknown=unknown,
             stable=stable,
             scan_complete=scan_complete,
             dialog_loading=dialog_loading,
@@ -309,13 +368,25 @@ class LoadEstimator(object):
                 "tracks": _int(song.get("track_count"), 0),
                 "clips": clip_total,
                 "audio_clips": _int(song.get("audio_clips"), 0),
+                "sample_refs": len(sample_refs),
                 "samples": len(unique),
                 "ready": len(ready),
                 "pending": len(pending),
                 "missing": len(missing),
+                "unknown": len(unknown),
             },
+            "confidence": self._confidence(
+                scan_complete=scan_complete,
+                stable=stable,
+                unknown_count=len(unknown),
+                unresponsive=unresponsive,
+                dialog_loading=dialog_loading,
+                scan_errors=_int(scan.get("errors"), 0),
+            ),
+            "seq": seq,
             "missing": missing,
             "pending": pending,
+            "unknown": unknown,
             "scan_complete": scan_complete,
             "dialog_message": _text(snapshot.get("dialog_message")),
         }
@@ -364,7 +435,45 @@ class LoadEstimator(object):
                 credit += 1.0
             elif item["status"] == "pending":
                 credit += PENDING_CREDIT
+            elif item["status"] == "unknown":
+                credit += UNKNOWN_CREDIT
         return credit / total
+
+    def _confidence(
+        self,
+        scan_complete,
+        stable,
+        unknown_count,
+        unresponsive,
+        dialog_loading,
+        scan_errors,
+    ):
+        """How complete the observed data is. This is not the load percentage."""
+        score = 1.0
+        if not scan_complete:
+            score -= 0.30
+        if scan_errors:
+            score -= min(0.20, 0.05 * float(scan_errors))
+        if unknown_count:
+            score -= min(0.30, 0.05 * float(unknown_count))
+        if unresponsive:
+            score -= 0.40
+        if dialog_loading:
+            score -= 0.20
+        if not stable:
+            score -= 0.15
+        if score < 0.0:
+            score = 0.0
+        if score > 1.0:
+            score = 1.0
+        percent = int(round(score * 100.0))
+        if percent >= 80:
+            label = "high"
+        elif percent >= 50:
+            label = "medium"
+        else:
+            label = "low"
+        return {"score": percent, "label": label}
 
     def _status_text(
         self,
@@ -373,6 +482,7 @@ class LoadEstimator(object):
         ready,
         pending,
         missing,
+        unknown,
         stable,
         scan_complete,
         dialog_loading,
@@ -406,6 +516,12 @@ class LoadEstimator(object):
                 "Samples missing",
                 "%s of %s samples are missing or offline."
                 % (len(missing), len(unique)),
+            )
+        if unknown:
+            return (
+                "Samples unknown",
+                "%s of %s samples could not be classified reliably."
+                % (len(unknown), len(unique)),
             )
         if pending:
             return (
@@ -449,13 +565,18 @@ class LoadEstimator(object):
                 "tracks": 0,
                 "clips": 0,
                 "audio_clips": 0,
+                "sample_refs": 0,
                 "samples": 0,
                 "ready": 0,
                 "pending": 0,
                 "missing": 0,
+                "unknown": 0,
             },
+            "confidence": {"score": 0, "label": "low"},
+            "seq": None,
             "missing": [],
             "pending": [],
+            "unknown": [],
             "scan_complete": False,
             "dialog_message": "",
         }

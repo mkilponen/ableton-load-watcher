@@ -22,12 +22,22 @@ if ROOT not in sys.path:
 
 from estimate import LoadEstimator  # noqa: E402
 from paths import companion_data_dir, log_path, pid_path, status_path  # noqa: E402
-from protocol import DEFAULT_HOST, DEFAULT_PORT, LineBuffer, encode_message  # noqa: E402
+from protocol import (  # noqa: E402
+    CAPABILITIES,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    PROTOCOL_VERSION,
+    LineBuffer,
+    encode_message,
+)
 
 POLL_SECONDS = 0.25
 CONNECT_TIMEOUT = 0.6
 MIN_TK_VERSION = 8.6
 MIN_CONTENT_SIZE = 50
+COMPANION_VERSION = "1.1.0"
+UNRESPONSIVE_SECONDS = 1.6
+DISCONNECT_SECONDS = 8.0
 
 
 def ensure_data_dir():
@@ -42,14 +52,19 @@ def write_json(path, payload):
     with open(tmp, "w") as handle:
         json.dump(payload, handle, indent=2, sort_keys=True)
         handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(tmp, path)
 
 
-def append_log(message):
+def append_log(message, level="INFO", **fields):
     ensure_data_dir()
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    parts = ["%s %s %s" % (stamp, level, message)]
+    for key in sorted(fields):
+        parts.append("%s=%s" % (key, fields[key]))
     with open(log_path(), "a") as handle:
-        handle.write("%s %s\n" % (stamp, message))
+        handle.write(" ".join(parts) + "\n")
 
 
 class WatchClient(object):
@@ -60,11 +75,24 @@ class WatchClient(object):
         self.buffer = LineBuffer()
         self.last_snapshot = None
         self.last_snapshot_at = None
+        self.last_snapshot_mono = None
         self.connected = False
+        self.connection_state = "disconnected"
+        self.last_seq = None
+        self.missed_snapshots = 0
+        self.duplicate_snapshots = 0
+        self.protocol_error = None
+        self.hello = None
+        self.session_changed = False
 
     def close(self):
         self.connected = False
+        self.connection_state = "disconnected"
         if self.sock is not None:
+            try:
+                self.sock.sendall(encode_message({"cmd": "goodbye"}))
+            except Exception:
+                pass
             try:
                 self.sock.close()
             except Exception:
@@ -74,20 +102,34 @@ class WatchClient(object):
 
     def connect(self):
         self.close()
+        self.connection_state = "connecting"
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(CONNECT_TIMEOUT)
         try:
             sock.connect((self.host, self.port))
-            sock.sendall(encode_message({"cmd": "hello", "v": 1}))
+            sock.sendall(
+                encode_message(
+                    {
+                        "cmd": "hello",
+                        "v": PROTOCOL_VERSION,
+                        "client": "LoadWatcher Companion",
+                        "client_version": COMPANION_VERSION,
+                        "capabilities": list(CAPABILITIES),
+                    }
+                )
+            )
             sock.settimeout(0.05)
         except Exception:
             try:
                 sock.close()
             except Exception:
                 pass
+            self.connection_state = "disconnected"
             return False
         self.sock = sock
         self.connected = True
+        self.connection_state = "waiting_for_snapshot"
+        self.protocol_error = None
         return True
 
     def poll(self):
@@ -106,16 +148,50 @@ class WatchClient(object):
         try:
             messages = self.buffer.feed(data)
         except Exception:
+            self.protocol_error = "oversized message"
+            self.connection_state = "protocol_error"
             self.close()
             return None
+        if self.buffer.errors:
+            self.protocol_error = "invalid JSON"
+            self.buffer.errors = 0
         snapshot = None
         for message in messages:
-            if message.get("type") == "snapshot":
-                snapshot = message
+            kind = message.get("type")
+            if kind == "hello":
+                self.hello = message
+            elif kind == "error":
+                self.protocol_error = message.get("error") or "protocol error"
+                self.connection_state = "protocol_error"
+            elif kind == "snapshot":
+                snapshot = self._accept_snapshot(message)
         if snapshot is not None:
             self.last_snapshot = snapshot
             self.last_snapshot_at = time.time()
+            self.last_snapshot_mono = time.monotonic()
+            if self.connection_state != "protocol_error":
+                self.connection_state = "receiving"
         return snapshot
+
+    def _accept_snapshot(self, message):
+        seq = message.get("seq")
+        if seq is not None:
+            try:
+                seq = int(seq)
+            except (TypeError, ValueError):
+                seq = None
+        if seq is not None and self.last_seq is not None:
+            if seq == self.last_seq:
+                self.duplicate_snapshots += 1
+                return None
+            if seq < self.last_seq:
+                self.session_changed = True
+                self.last_seq = None
+            elif seq > self.last_seq + 1:
+                self.missed_snapshots += seq - self.last_seq - 1
+        if seq is not None:
+            self.last_seq = seq
+        return message
 
 
 def gui_environment_text(tk_version=None):
@@ -204,6 +280,11 @@ def format_errors(result):
         pending = int(counts.get("pending") or 0)
         if pending:
             problems.append("%s samples pending" % pending)
+        unknown = int(counts.get("unknown") or 0)
+        if unknown:
+            problems.append("%s samples unknown" % unknown)
+        if result.get("connection_state") == "protocol_error":
+            problems.append("Protocol error")
         # Missing samples still affect the estimate, but names and missing-sample
         # messages stay out of the terminal and window line.
         if not problems and not result.get("fully_ready"):
@@ -243,20 +324,41 @@ class WatcherApp(object):
         if self.client.connected:
             self.client.poll()
         seconds = None
-        if self.client.last_snapshot_at is not None:
-            seconds = time.time() - self.client.last_snapshot_at
+        if self.client.last_snapshot_mono is not None:
+            seconds = time.monotonic() - self.client.last_snapshot_mono
         connected = bool(self.client.connected and self.client.last_snapshot is not None)
-        if connected and seconds is not None and seconds > 8.0:
+        if connected and seconds is not None and seconds > DISCONNECT_SECONDS:
             connected = False
+            self.client.connection_state = "disconnected"
+        elif connected and seconds is not None and seconds > UNRESPONSIVE_SECONDS:
+            self.client.connection_state = "unresponsive"
+        elif self.client.connected and self.client.last_snapshot is None:
+            self.client.connection_state = "waiting_for_snapshot"
+        elif not self.client.connected and self.client.connection_state != "protocol_error":
+            if self.client.last_snapshot is not None:
+                self.client.connection_state = "disconnected"
+            else:
+                self.client.connection_state = "connecting"
+        if self.client.session_changed:
+            self.estimator.reset()
+            self.client.session_changed = False
         self.result = self.estimator.update(
             snapshot=self.client.last_snapshot,
             connected=connected,
             seconds_since_snapshot=seconds,
         )
+        self.result["connection_state"] = self.client.connection_state
         payload = dict(self.result)
         payload["updated_at"] = time.time()
         payload["host"] = self.client.host
         payload["port"] = self.client.port
+        payload["connection_state"] = self.client.connection_state
+        payload["missed_snapshots"] = self.client.missed_snapshots
+        payload["duplicate_snapshots"] = self.client.duplicate_snapshots
+        payload["protocol_error"] = self.client.protocol_error
+        if self.client.last_snapshot is not None:
+            payload["snapshot_seq"] = self.client.last_snapshot.get("seq")
+            payload["script_counters"] = self.client.last_snapshot.get("counters")
         try:
             ensure_data_dir()
             write_json(status_path(), payload)
@@ -265,7 +367,7 @@ class WatcherApp(object):
         return self.result
 
     def run_headless(self):
-        append_log("companion started headless")
+        append_log("companion started", mode="headless")
         while not self._stop.is_set():
             result = self.step()
             line = format_line(result)
@@ -392,7 +494,7 @@ class WatcherApp(object):
 
         apply_result(self.result)
         root.protocol("WM_DELETE_WINDOW", on_close)
-        append_log("companion started with window")
+        append_log("companion started", mode="window")
         root.update_idletasks()
         root.update()
         width = root.winfo_width()

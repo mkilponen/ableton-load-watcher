@@ -11,9 +11,18 @@ from __future__ import absolute_import, print_function, unicode_literals
 import errno
 import socket
 import sys
+import time
 import traceback
 
-from .protocol import DEFAULT_HOST, DEFAULT_PORT, PROTOCOL_VERSION, LineBuffer, encode_message
+from .protocol import (
+    CAPABILITIES,
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    PROTOCOL_VERSION,
+    SCRIPT_VERSION,
+    LineBuffer,
+    encode_message,
+)
 from .snapshot import collect_snapshot
 
 try:
@@ -23,6 +32,8 @@ except ImportError:  # pragma: no cover - only happens outside Live
 
 
 SNAPSHOT_EVERY_TICKS = 4
+SNAPSHOT_STABLE_TICKS = 16
+STABLE_BEFORE_SLOWDOWN = 4
 MAX_CLIENTS = 4
 
 
@@ -38,6 +49,7 @@ class _Client(object):
         self.sock = sock
         self.outbox = b""
         self.inbox = LineBuffer()
+        self.hello_ok = False
 
     def close(self):
         try:
@@ -55,6 +67,16 @@ class LoadWatcher(ControlSurface):
         self._clients = []
         self._listen = None
         self._last_snapshot = None
+        self._seq = 0
+        self._stable_snapshots = 0
+        self._last_publish_tick = 0
+        self._counters = {
+            "snapshots_generated": 0,
+            "snapshots_transmitted": 0,
+            "snapshots_skipped": 0,
+            "client_disconnects": 0,
+            "protocol_errors": 0,
+        }
         self._start_server()
         self.log_message(
             "LoadWatcher: starting on %s:%s with Python %s"
@@ -94,10 +116,7 @@ class LoadWatcher(ControlSurface):
         try:
             self._accept_clients()
             self._read_clients()
-            if self._clients and (
-                self._last_snapshot is None
-                or self._tick_count % SNAPSHOT_EVERY_TICKS == 0
-            ):
+            if self._clients and self._should_publish():
                 self._publish_snapshot()
             self._flush_clients()
         except Exception:
@@ -131,27 +150,92 @@ class LoadWatcher(ControlSurface):
                 if _would_block(exc):
                     alive.append(client)
                     continue
-                client.close()
+                self._drop_client(client)
                 continue
             if not data:
-                client.close()
+                self._drop_client(client)
                 continue
             try:
                 messages = client.inbox.feed(data)
             except Exception:
-                client.close()
+                self._counters["protocol_errors"] += 1
+                self._drop_client(client)
                 continue
+            if client.inbox.errors:
+                self._counters["protocol_errors"] += client.inbox.errors
+                client.inbox.errors = 0
+            drop = False
             for message in messages:
-                if message.get("cmd") == "hello":
-                    client.outbox += encode_message(
-                        {
-                            "type": "hello",
-                            "v": PROTOCOL_VERSION,
-                            "script": "LoadWatcher",
-                        }
-                    )
+                cmd = message.get("cmd")
+                if cmd == "hello":
+                    version = message.get("v", PROTOCOL_VERSION)
+                    if version != PROTOCOL_VERSION:
+                        self._counters["protocol_errors"] += 1
+                        client.outbox += encode_message(
+                            {
+                                "type": "error",
+                                "v": PROTOCOL_VERSION,
+                                "error": "unsupported protocol version",
+                            }
+                        )
+                    else:
+                        client.hello_ok = True
+                        client.outbox += encode_message(
+                            {
+                                "type": "hello",
+                                "v": PROTOCOL_VERSION,
+                                "script": "LoadWatcher",
+                                "script_version": SCRIPT_VERSION,
+                                "capabilities": list(CAPABILITIES),
+                            }
+                        )
+                elif cmd == "goodbye":
+                    drop = True
+                    break
+            if drop:
+                self._drop_client(client)
+                continue
             alive.append(client)
         self._clients = alive
+
+    def _drop_client(self, client):
+        self._counters["client_disconnects"] += 1
+        client.close()
+
+    def _snapshot_interval(self):
+        if self._stable_snapshots >= STABLE_BEFORE_SLOWDOWN:
+            return SNAPSHOT_STABLE_TICKS
+        return SNAPSHOT_EVERY_TICKS
+
+    def _should_publish(self):
+        if self._last_snapshot is None:
+            return True
+        return (self._tick_count - self._last_publish_tick) >= self._snapshot_interval()
+
+    def _content_key(self, snapshot):
+        song = snapshot.get("song") or {}
+        scan = snapshot.get("scan") or {}
+        samples = snapshot.get("samples") or []
+        sample_bits = []
+        for sample in samples:
+            sample_bits.append(
+                (
+                    sample.get("path"),
+                    sample.get("length"),
+                    sample.get("kind"),
+                )
+            )
+        return (
+            song.get("file_path"),
+            song.get("name"),
+            song.get("track_count"),
+            song.get("session_clips"),
+            song.get("arrangement_clips"),
+            song.get("audio_clips"),
+            snapshot.get("dialog_message"),
+            bool(scan.get("complete", True)),
+            tuple(sample_bits),
+        )
 
     def _publish_snapshot(self):
         song = self.song()
@@ -161,13 +245,29 @@ class LoadWatcher(ControlSurface):
         except Exception:
             application = None
         snapshot = collect_snapshot(song, application, tick=self._tick_count)
+        self._seq += 1
+        snapshot["seq"] = self._seq
+        snapshot["timestamp"] = time.time()
+        snapshot["monotonic"] = time.monotonic()
+        if self._last_snapshot is not None and self._content_key(
+            snapshot
+        ) == self._content_key(self._last_snapshot):
+            self._stable_snapshots += 1
+        else:
+            self._stable_snapshots = 0
+        self._counters["snapshots_generated"] += 1
+        snapshot["counters"] = dict(self._counters)
         self._last_snapshot = snapshot
+        self._last_publish_tick = self._tick_count
         payload = encode_message(snapshot)
         for client in self._clients:
             # Do not replace a partially sent message: that would break the
             # newline framing. Skip this snapshot if the companion is behind.
             if not client.outbox:
                 client.outbox += payload
+                self._counters["snapshots_transmitted"] += 1
+            else:
+                self._counters["snapshots_skipped"] += 1
 
     def _flush_clients(self):
         alive = []
@@ -181,10 +281,10 @@ class LoadWatcher(ControlSurface):
                 if _would_block(exc):
                     alive.append(client)
                     continue
-                client.close()
+                self._drop_client(client)
                 continue
             if sent <= 0:
-                client.close()
+                self._drop_client(client)
                 continue
             client.outbox = client.outbox[sent:]
             alive.append(client)

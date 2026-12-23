@@ -15,6 +15,9 @@ _SPEC.loader.exec_module(_MODULE)
 DEFAULT_HOST = _MODULE.DEFAULT_HOST
 DEFAULT_PORT = _MODULE.DEFAULT_PORT
 PROTOCOL_VERSION = _MODULE.PROTOCOL_VERSION
+SCRIPT_VERSION = _MODULE.SCRIPT_VERSION
+CAPABILITIES = _MODULE.CAPABILITIES
+MAX_MESSAGE_BYTES = _MODULE.MAX_MESSAGE_BYTES
 LineBuffer = _MODULE.LineBuffer
 decode_message = _MODULE.decode_message
 encode_message = _MODULE.encode_message
@@ -23,6 +26,9 @@ __all__ = [
     "DEFAULT_HOST",
     "DEFAULT_PORT",
     "PROTOCOL_VERSION",
+    "SCRIPT_VERSION",
+    "CAPABILITIES",
+    "MAX_MESSAGE_BYTES",
     "LineBuffer",
     "decode_message",
     "encode_message",

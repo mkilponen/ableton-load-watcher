@@ -204,6 +204,8 @@ def _walk_track(track, clips, samples, budget):
     midi_clips = 0
 
     slots = list(_safe_get(track, "clip_slots", []) or [])
+    if len(slots) > MAX_CLIPS_PER_TRACK:
+        budget.truncated = True
     for slot in slots[:MAX_CLIPS_PER_TRACK]:
         if not bool(_safe_get(slot, "has_clip", False)):
             continue
@@ -221,6 +223,8 @@ def _walk_track(track, clips, samples, budget):
             midi_clips += 1
 
     arrangement = list(_safe_get(track, "arrangement_clips", []) or [])
+    if len(arrangement) > MAX_CLIPS_PER_TRACK:
+        budget.truncated = True
     for clip in arrangement[:MAX_CLIPS_PER_TRACK]:
         if clip is None:
             continue
@@ -236,7 +240,10 @@ def _walk_track(track, clips, samples, budget):
 
     take_lanes = list(_safe_get(track, "take_lanes", []) or [])
     for lane in take_lanes:
-        for clip in list(_safe_get(lane, "arrangement_clips", []) or [])[:MAX_CLIPS_PER_TRACK]:
+        lane_clips = list(_safe_get(lane, "arrangement_clips", []) or [])
+        if len(lane_clips) > MAX_CLIPS_PER_TRACK:
+            budget.truncated = True
+        for clip in lane_clips[:MAX_CLIPS_PER_TRACK]:
             if clip is None:
                 continue
             record = _clip_record(clip, track_name, "take_lane")
@@ -308,7 +315,10 @@ def collect_snapshot(song, application=None, tick=0):
     return {
         "type": "snapshot",
         "v": PROTOCOL_VERSION,
+        "seq": 0,
         "tick": int(tick),
+        "timestamp": time.time(),
+        "monotonic": time.monotonic(),
         "live_version": _live_version(application),
         "dialog_message": _dialog_message(application),
         "open_dialog_count": _as_int(_safe_get(application, "open_dialog_count", 0), 0),
