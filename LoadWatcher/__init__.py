@@ -2,8 +2,9 @@
 """Ableton Live MIDI Remote Script: observe the open set and report it.
 
 Live loads this package when LoadWatcher is chosen as a Control Surface.
-The script does not change the set. It only reads the Live Object Model
-and sends snapshots to the companion on localhost.
+The script reads the Live Object Model and sends snapshots to the companion
+on localhost. When the companion reports the estimate done, the script fires
+Session View scene index 1 once for that set.
 """
 
 from __future__ import absolute_import, print_function, unicode_literals
@@ -23,6 +24,7 @@ from .protocol import (
     LineBuffer,
     encode_message,
 )
+from .playback import fire_ready_scene
 from .snapshot import collect_snapshot
 
 try:
@@ -70,6 +72,7 @@ class LoadWatcher(ControlSurface):
         self._seq = 0
         self._stable_snapshots = 0
         self._last_publish_tick = 0
+        self._fired_for = None
         self._counters = {
             "snapshots_generated": 0,
             "snapshots_transmitted": 0,
@@ -192,11 +195,34 @@ class LoadWatcher(ControlSurface):
                 elif cmd == "goodbye":
                     drop = True
                     break
+                elif cmd == "fire_scene":
+                    self._handle_fire_scene(client, message)
             if drop:
                 self._drop_client(client)
                 continue
             alive.append(client)
         self._clients = alive
+
+    def _handle_fire_scene(self, client, message):
+        if not client.hello_ok:
+            self._counters["protocol_errors"] += 1
+            return
+        scene_index = message.get("scene", 1)
+        try:
+            scene_index = int(scene_index)
+        except (TypeError, ValueError):
+            scene_index = 1
+        if scene_index != 1:
+            # Only the second Session View row is armed by this companion.
+            return
+        song = None
+        try:
+            song = self.song()
+        except Exception:
+            song = None
+        self._fired_for, fired = fire_ready_scene(song, self._fired_for, scene_index)
+        if fired:
+            self.log_message("LoadWatcher: fired scene index 1")
 
     def _drop_client(self, client):
         self._counters["client_disconnects"] += 1

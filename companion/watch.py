@@ -22,6 +22,7 @@ if ROOT not in sys.path:
 
 from estimate import LoadEstimator  # noqa: E402
 from paths import companion_data_dir, log_path, pid_path, status_path  # noqa: E402
+from trigger import READY_SCENE_INDEX, ReadySceneTrigger  # noqa: E402
 from protocol import (  # noqa: E402
     CAPABILITIES,
     DEFAULT_HOST,
@@ -193,6 +194,18 @@ class WatchClient(object):
             self.last_seq = seq
         return message
 
+    def request_fire_scene(self, scene_index=READY_SCENE_INDEX):
+        if self.sock is None:
+            return False
+        try:
+            self.sock.sendall(
+                encode_message({"cmd": "fire_scene", "scene": int(scene_index)})
+            )
+            return True
+        except Exception:
+            self.close()
+            return False
+
 
 def gui_environment_text(tk_version=None):
     lines = [
@@ -309,6 +322,7 @@ class WatcherApp(object):
     def __init__(self, host, port, headless=False):
         self.client = WatchClient(host, port)
         self.estimator = LoadEstimator()
+        self.scene_trigger = ReadySceneTrigger()
         self.headless = headless
         self.result = self.estimator.update(connected=False)
         self._stop = threading.Event()
@@ -341,6 +355,7 @@ class WatcherApp(object):
                 self.client.connection_state = "connecting"
         if self.client.session_changed:
             self.estimator.reset()
+            self.scene_trigger.reset()
             self.client.session_changed = False
         self.result = self.estimator.update(
             snapshot=self.client.last_snapshot,
@@ -364,7 +379,24 @@ class WatcherApp(object):
             write_json(status_path(), payload)
         except Exception as exc:
             append_log("status write failed: %s" % exc)
+        self._maybe_request_ready_scene()
         return self.result
+
+    def _maybe_request_ready_scene(self):
+        if not self.scene_trigger.should_request(self.result):
+            return
+        if not self.client.connected:
+            return
+        if self.client.request_fire_scene(self.scene_trigger.scene_index):
+            self.scene_trigger.mark_requested(self.result)
+            try:
+                append_log(
+                    "requested scene fire",
+                    scene=self.scene_trigger.scene_index,
+                    song=self.result.get("song_name") or "",
+                )
+            except Exception:
+                pass
 
     def run_headless(self):
         append_log("companion started", mode="headless")

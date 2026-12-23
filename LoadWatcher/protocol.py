@@ -14,7 +14,7 @@ SCRIPT_VERSION = "1.1.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024
-CAPABILITIES = ("snapshots", "status", "goodbye")
+CAPABILITIES = ("snapshots", "status", "goodbye", "fire_scene")
 
 
 def encode_message(payload):

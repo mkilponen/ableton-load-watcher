@@ -11,7 +11,7 @@ Two pieces, both free, no Max for Live, no extra paid add-ons:
 1. **LoadWatcher** — a MIDI Remote Script (Python) that Live loads as a Control Surface. It sits beside the set. You do not drop a device onto a track.
 2. **Companion** — a small Python program you leave running. It prints one line: `LOADING STATUS <percentage> <errors>`.
 
-The Remote Script only reads the set. It does not change tracks, clips, or devices.
+The Remote Script reads the set. When the companion first reports the estimate done for that set, the script fires Session View scene index 1, the second clip row. It does not fire again until a different set is opened. It does not fire while the estimate is below done.
 
 ## Requirements
 
@@ -123,6 +123,8 @@ LOADING STATUS -- Waiting for Live
 
 Leave the command running. It reconnects on its own if Live was not ready yet. On this Mac, `python3` is Tk 8.5, so `start window` does not open a blank window; it keeps the same terminal line.
 
+When the line first reaches done for the open set, Live starts playback on the second Session View row. The status line itself stays `LOADING STATUS <percentage> <errors>`. After `git pull`, run `python3 install.py` again and restart Live so both the Remote Script and the companion pick up this behaviour.
+
 The latest reading is also written to `status.json`. The Remote Script listens on `127.0.0.1:18765` only.
 
 ## How the percentage is computed
@@ -177,7 +179,7 @@ The status line is always an estimate, not a value Live reports. **100% means th
 
 ## Protocol notes
 
-The Remote Script and companion still use localhost JSON Lines, protocol version 1. Snapshots now carry a sequence number, wall-clock time, and a monotonic timestamp. The companion uses the monotonic clock to judge stale snapshots. A hello may include client name and capabilities; an older `{"cmd":"hello","v":1}` is still accepted. The companion sends `goodbye` when it can. If a snapshot cannot be sent because the previous bytes are still queued, that snapshot is skipped. Diagnostic counters live in the snapshot and in `status.json`. They are not printed.
+The Remote Script and companion still use localhost JSON Lines, protocol version 1. Snapshots now carry a sequence number, wall-clock time, and a monotonic timestamp. The companion uses the monotonic clock to judge stale snapshots. A hello may include client name and capabilities; an older `{"cmd":"hello","v":1}` is still accepted. The companion sends `goodbye` when it can. When the estimate is fully ready, the companion sends `{"cmd":"fire_scene","scene":1}` and the Remote Script fires that scene once per set. If a snapshot cannot be sent because the previous bytes are still queued, that snapshot is skipped. Diagnostic counters live in the snapshot and in `status.json`. They are not printed.
 
 While a companion is connected, snapshots stay at the previous cadence during change and slow down after the set looks unchanged. No companion means no snapshots.
 
