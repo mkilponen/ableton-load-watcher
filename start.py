@@ -12,7 +12,9 @@ COMPANION = os.path.join(ROOT, "companion")
 if COMPANION not in sys.path:
     sys.path.insert(0, COMPANION)
 
-from watch import main
+from watch import force_terminal_if_tk_too_old, main
 
 if __name__ == "__main__":
+    # Check Tk before the companion opens any window, including the installed copy.
+    sys.argv[1:] = force_terminal_if_tk_too_old(sys.argv[1:])
     raise SystemExit(main())

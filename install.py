@@ -67,8 +67,28 @@ def write_launchers(app_dir):
         command_path = os.path.join(data_dir, "start-load-watcher.command")
         with open(command_path, "w") as handle:
             handle.write("#!/bin/bash\n")
+            handle.write("set -euo pipefail\n")
             handle.write('cd "%s"\n' % app_dir)
-            handle.write('"%s" "%s" "$@"\n' % (python, start_py))
+            handle.write('PY="%s"\n' % python)
+            handle.write('START="%s"\n' % start_py)
+            handle.write(
+                'TK="$("$PY" -c \'import tkinter; print(tkinter.TkVersion)\' 2>/dev/null || true)"\n'
+            )
+            handle.write('HEADLESS=0\n')
+            handle.write('if [ -z "$TK" ]; then\n')
+            handle.write("  HEADLESS=1\n")
+            handle.write("else\n")
+            handle.write(
+                '  HEADLESS="$("$PY" -c \'import sys; v=float(sys.argv[1]); print(1 if v < 8.6 else 0)\' "$TK")"\n'
+            )
+            handle.write("fi\n")
+            handle.write('if [ "$HEADLESS" = "1" ]; then\n')
+            handle.write('  echo "Tk ${TK:-missing} cannot draw the estimate window on macOS."\n')
+            handle.write('  echo "Python: $PY"\n')
+            handle.write('  echo "Not opening a window. Showing the estimate in this terminal."\n')
+            handle.write('  exec "$PY" "$START" --headless "$@"\n')
+            handle.write("fi\n")
+            handle.write('exec "$PY" "$START" "$@"\n')
         os.chmod(command_path, 0o755)
         written.append(command_path)
     elif sys.platform.startswith("win"):

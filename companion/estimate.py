@@ -15,6 +15,8 @@ SAMPLE_WEIGHT = 0.70
 PENDING_CREDIT = 0.35
 UNRESPONSIVE_SECONDS = 1.6
 LOADING_DIALOG_MARKERS = ("load", "opening", "import", "analys")
+FIRST_SNAPSHOT_CAP = 25
+UNSETTLED_CAP = 40
 
 
 def _text(value):
@@ -205,9 +207,6 @@ class LoadEstimator(object):
             for sample in sample_refs
         ]
         unique = unique_samples(classified)
-        ready = [item for item in unique if item["status"] == "ready"]
-        pending = [item for item in unique if item["status"] == "pending"]
-        missing = [item for item in unique if item["status"] == "missing"]
 
         scan = snapshot.get("scan") or {}
         scan_complete = bool(scan.get("complete", True))
@@ -222,6 +221,21 @@ class LoadEstimator(object):
             and not dialog_loading
             and not unresponsive
         )
+        # A positive sample_length only means Live has a length value. Waveforms
+        # can still be drawing after that, so samples stay pending until the
+        # snapshot has settled and Live is answering.
+        samples_settled = stable
+        if not samples_settled:
+            for item in unique:
+                if item["status"] == "ready":
+                    item["status"] = "pending"
+                    item["reason"] = (
+                        "Live reported a sample length, but the set is still "
+                        "settling and waveforms may still be drawing"
+                    )
+        ready = [item for item in unique if item["status"] == "ready"]
+        pending = [item for item in unique if item["status"] == "pending"]
+        missing = [item for item in unique if item["status"] == "missing"]
 
         structure = self._structure_score(
             clip_total=clip_total,
@@ -250,11 +264,17 @@ class LoadEstimator(object):
         )
         if not fully_ready and percent >= 100:
             percent = 99
-        if unresponsive and percent > 0:
+        if self._stable_count <= 1:
+            percent = min(percent, FIRST_SNAPSHOT_CAP)
+        if not stable or unresponsive or dialog_loading:
+            percent = min(percent, UNSETTLED_CAP)
+        if unresponsive:
             # Live often stops answering while a set is opening. Hold the last
             # estimate rather than inventing progress during the silence.
             if self._last_result and self._last_result.get("percent") is not None:
                 percent = min(percent, self._last_result["percent"])
+            else:
+                percent = min(percent, FIRST_SNAPSHOT_CAP)
 
         status, detail = self._status_text(
             song=song,
@@ -379,7 +399,7 @@ class LoadEstimator(object):
         if not stable:
             return (
                 "Watching load",
-                "Set structure or sample lengths are still changing.",
+                "Live may still be drawing waveforms. A sample length alone is not treated as ready.",
             )
         if missing:
             return (
@@ -397,7 +417,7 @@ class LoadEstimator(object):
             if unique:
                 return (
                     "Estimate: ready",
-                    "%s looks settled. %s observed samples report a path and length."
+                    "%s looks settled. %s observed samples stayed ready after the set stopped changing."
                     % (name, len(ready)),
                 )
             return (

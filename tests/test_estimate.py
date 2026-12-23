@@ -63,6 +63,31 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(result["counts"]["ready"], 2)
         self.assertEqual(result["counts"]["missing"], 0)
 
+    def test_first_snapshot_does_not_jump_when_lengths_appear(self):
+        estimator = LoadEstimator(disk_exists=disk_exists)
+        result = estimator.update(
+            snapshot=load_fixture("samples_ready.json"),
+            connected=True,
+            seconds_since_snapshot=0.1,
+        )
+        self.assertLessEqual(result["percent"], 25)
+        self.assertEqual(result["counts"]["ready"], 0)
+        self.assertEqual(result["counts"]["pending"], 2)
+        self.assertFalse(result["fully_ready"])
+        self.assertEqual(result["status"], "Watching load")
+
+    def test_unsettled_lengths_stay_below_old_97_jump(self):
+        estimator = LoadEstimator(disk_exists=disk_exists)
+        snapshot = load_fixture("samples_ready.json")
+        result = None
+        for _ in range(3):
+            result = estimator.update(
+                snapshot=snapshot, connected=True, seconds_since_snapshot=0.1
+            )
+        self.assertLessEqual(result["percent"], 40)
+        self.assertEqual(result["counts"]["ready"], 0)
+        self.assertFalse(result["stable"])
+
     def test_pending_sample_stays_below_100(self):
         estimator = LoadEstimator(disk_exists=disk_exists)
         result = settle(estimator, load_fixture("samples_pending.json"))

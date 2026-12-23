@@ -12,6 +12,7 @@ if COMPANION not in sys.path:
 
 from watch import (  # noqa: E402
     content_is_too_small,
+    force_terminal_if_tk_too_old,
     unusable_tk_reason,
     window_is_off_screen,
 )
@@ -38,6 +39,12 @@ class GuiGuardTests(unittest.TestCase):
         self.assertTrue(window_is_off_screen(-500, 40, 420, 280, 1440, 900))
         self.assertTrue(window_is_off_screen(40, 40, 0, 0, 1440, 900))
         self.assertFalse(window_is_off_screen(80, 80, 420, 280, 1440, 900))
+
+    def test_headless_flag_is_left_alone(self):
+        self.assertEqual(
+            force_terminal_if_tk_too_old(["--headless"]),
+            ["--headless"],
+        )
 
 
 if __name__ == "__main__":

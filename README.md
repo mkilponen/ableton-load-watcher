@@ -81,15 +81,37 @@ Launchers written by the installer:
 
 ## Start
 
-One command, after Live is open with LoadWatcher selected:
+On macOS, check which Python and Tk `python3` actually is:
+
+```bash
+python3 -c "import sys,tkinter; print(sys.executable); print(tkinter.TkVersion)"
+```
+
+If you installed earlier, refresh the Application Support copy and the launcher. A `git pull` does not update that copy:
+
+```bash
+python3 install.py
+```
+
+Then start from this folder, after Live is open with LoadWatcher selected:
 
 ```bash
 python3 start.py
 ```
 
-That opens the estimate window. Leave it open. It reconnects on its own if Live was not ready yet. Run it from this folder after a pull. The installer also copies a separate companion into Application Support; pulling the repo does not update that copy.
+Or use the installed launcher:
 
-The terminal prints the Python path, script path, and Tk version. If the window cannot be drawn, the error is printed there and the estimate continues in the terminal.
+```bash
+python3 "$HOME/Library/Application Support/AbletonLoadWatcher/app/start.py"
+```
+
+```bash
+open "$HOME/Library/Application Support/AbletonLoadWatcher/start-load-watcher.command"
+```
+
+Every start path refuses Tk older than 8.6 on macOS. Apple’s `/usr/bin/python3` reports Tk 8.5, which opens a blank window. In that case no window is opened: the terminal prints the error and keeps showing the estimate. Leave that running. It reconnects on its own if Live was not ready yet.
+
+A window is opened only when this `python3` has Tk 8.6 or newer, such as a python.org or Homebrew build.
 
 To keep it in the background with no window:
 
@@ -128,12 +150,12 @@ The Remote Script reads the Live Object Model:
 - Live’s current dialog text, when a dialog is open
 - Live’s version string
 
-`sample_length` is documented as `-1` when no sample is available. An empty `file_path` is treated as missing or offline.
+`sample_length` is documented as `-1` when no sample is available. An empty `file_path` is treated as missing or offline. A length greater than 0 is **not** enough to call a sample ready: Live can report a length while it is still drawing waveforms.
 
 ### What Live does not expose
 
 - A percentage of set load or sample load
-- Whether a sample is still being analysed or decoded, except insofar as path or length are still empty
+- Whether a sample is still being analysed or decoded, or whether Live is still drawing its waveform. A positive `sample_length` does not prove that drawing has finished
 - Sampler multi-sample maps, Impulse slots, and most plug-in sample libraries
 - Plugin instantiation progress
 - Disk streaming state after the set is open (Live plays many samples from disk rather than loading every file fully into RAM)
@@ -143,8 +165,8 @@ The Remote Script reads the Live Object Model:
 
 The companion classifies each unique sample file as:
 
-- **ready** — path present, file found on disk (when the path can be checked), and Live reports a length greater than 0
-- **pending** — path present, but Live still reports no usable length
+- **ready** — path present, file found on disk (when the path can be checked), Live reports a length greater than 0, **and** the snapshot has stayed unchanged while Live keeps answering
+- **pending** — path present, but Live still reports no usable length, or a length is present while the set or waveforms are still settling
 - **missing** — empty path, or the file is not on disk
 
 Then:
@@ -152,6 +174,7 @@ Then:
 - Structure score (30% of the estimate): Live answered, the scan finished, clip and sample counts have stopped growing, and the snapshot has been unchanged for several readings
 - Sample score (70%): ready samples count fully, pending samples count as 0.35, missing samples count as 0
 - If the set has no observed samples, the sample score is 100% once the scan is complete
+- The first snapshot after a set opens is capped at **25%**. While Live is busy, a dialog is open, or the snapshot is still changing, the estimate stays at **40% or below**
 - The estimate stays at **99% or below** until the snapshot is stable and every observed sample is ready
 - Missing samples keep the estimate below 100% even after the set looks settled
 - Repeated uses of the same file count once

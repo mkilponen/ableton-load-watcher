@@ -128,6 +128,31 @@ def gui_environment_text(tk_version=None):
     return "\n".join(lines)
 
 
+def read_tk_version():
+    try:
+        import tkinter as tk
+    except ImportError:
+        return None
+    return getattr(tk, "TkVersion", None)
+
+
+def force_terminal_if_tk_too_old(argv):
+    """On macOS, refuse a GUI when Tk is older than 8.6. Never open a blank window."""
+    argv = list(argv)
+    if "--headless" in argv or "--background" in argv or "--once" in argv:
+        return argv
+    tk_version = read_tk_version()
+    reason = unusable_tk_reason(sys.platform, tk_version)
+    if not reason:
+        return argv
+    print(reason)
+    print(gui_environment_text(tk_version))
+    print("Not opening a window. Showing the estimate in this terminal.")
+    sys.stdout.flush()
+    argv.append("--headless")
+    return argv
+
+
 def unusable_tk_reason(platform, tk_version):
     """Return why this Tk cannot draw the window, or None if it can be tried."""
     try:
@@ -510,7 +535,9 @@ def parse_args(argv):
 
 
 def main(argv=None):
-    args = parse_args(argv if argv is not None else sys.argv[1:])
+    raw = list(argv if argv is not None else sys.argv[1:])
+    raw = force_terminal_if_tk_too_old(raw)
+    args = parse_args(raw)
     if args.background and not args.once:
         daemonize()
         args.headless = True
