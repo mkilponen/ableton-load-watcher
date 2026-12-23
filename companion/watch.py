@@ -437,8 +437,30 @@ class WatcherApp(object):
         config_path = find_projects_config(ROOT)
         if not config_path:
             return {"ok": False, "error": "projects.json was not found"}
+        previous_path = None
+        if self.client.last_snapshot is not None:
+            song = self.client.last_snapshot.get("song") or {}
+            previous_path = song.get("file_path") or ""
+
+        def pump():
+            if self.client.connected:
+                self.client.poll()
+
+        def song_path_reader():
+            snapshot = self.client.last_snapshot
+            if snapshot is None:
+                return None
+            song = snapshot.get("song") or {}
+            return song.get("file_path") or ""
+
         try:
-            result = advance_playlist(config_path, playlist_state_path())
+            result = advance_playlist(
+                config_path,
+                playlist_state_path(),
+                previous_path=previous_path,
+                song_path_reader=song_path_reader,
+                pump=pump,
+            )
         except Exception as exc:
             append_log("next failed: %s" % exc)
             return {"ok": False, "error": str(exc)}
