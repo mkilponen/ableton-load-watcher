@@ -14,6 +14,7 @@ if COMPANION not in sys.path:
 
 from playlist import (  # noqa: E402
     advance_playlist,
+    companion_code_stamp,
     dismiss_save_dialog,
     load_index,
     load_projects,
@@ -75,6 +76,7 @@ class PlaylistTests(unittest.TestCase):
         self.assertIn('process "Live"', script)
         self.assertIn("entire contents", script)
         self.assertIn("window i", script)
+        self.assertIn('keystroke "d" using command down', script)
 
     def test_dismiss_continues_when_dialog_does_not_appear(self):
         calls = []
@@ -141,6 +143,16 @@ class PlaylistTests(unittest.TestCase):
         )
         self.assertIn("Save changes?", result)
         self.assertIn("buttons=Cancel,Save", result)
+
+    def test_code_stamp_changes_when_companion_file_changes(self):
+        folder = tempfile.mkdtemp()
+        for name in ("playlist.py", "watch.py", "estimate.py", "trigger.py"):
+            with open(os.path.join(folder, name), "w") as handle:
+                handle.write(name)
+        first = companion_code_stamp(folder)
+        with open(os.path.join(folder, "playlist.py"), "w") as handle:
+            handle.write("changed")
+        self.assertNotEqual(first, companion_code_stamp(folder))
 
 
 if __name__ == "__main__":

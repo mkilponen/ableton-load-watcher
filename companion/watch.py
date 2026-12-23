@@ -22,11 +22,12 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from estimate import LoadEstimator  # noqa: E402
-from paths import companion_data_dir, log_path, pid_path, status_path  # noqa: E402
+from paths import companion_data_dir, log_path, pid_path, stamp_path, status_path  # noqa: E402
 from playlist import (  # noqa: E402
     CONTROL_HOST,
     CONTROL_PORT,
     advance_playlist,
+    companion_code_stamp,
     find_projects_config,
     playlist_state_path,
 )
@@ -412,7 +413,12 @@ class WatcherApp(object):
                 continue
             reply = None
             for message in messages:
-                if message.get("cmd") == "next":
+                if message.get("cmd") == "hello_control":
+                    reply = {
+                        "ok": True,
+                        "stamp": companion_code_stamp(HERE),
+                    }
+                elif message.get("cmd") == "next":
                     reply = self._handle_next()
             if reply is not None:
                 try:
@@ -688,11 +694,18 @@ def write_pid():
     ensure_data_dir()
     with open(pid_path(), "w") as handle:
         handle.write(str(os.getpid()))
+    with open(stamp_path(), "w") as handle:
+        handle.write(companion_code_stamp(HERE))
+        handle.write("\n")
 
 
 def clear_pid():
     try:
         os.remove(pid_path())
+    except Exception:
+        pass
+    try:
+        os.remove(stamp_path())
     except Exception:
         pass
 
@@ -768,6 +781,8 @@ def main(argv=None):
                 app.start_control()
             except Exception as exc:
                 append_log("control listen failed: %s" % exc)
+                print("A watcher is already running. Stop it, then run ./start again.")
+                return 1
         if args.once:
             # Give the script a moment to accept and send the first snapshot.
             deadline = time.time() + 2.0

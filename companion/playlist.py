@@ -3,6 +3,7 @@
 
 from __future__ import absolute_import, unicode_literals
 
+import hashlib
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ CONTROL_PORT = 18766
 SAVE_DIALOG_WAIT_SECONDS = 8.0
 SAVE_DIALOG_POLL_SECONDS = 0.25
 DISCARD_BUTTON = "Don't Save"
+NEXT_REPLY_TIMEOUT = 20.0
 
 
 def playlist_state_path(platform=None):
@@ -90,6 +92,19 @@ def next_index(current, count):
     return (int(current) + 1) % int(count)
 
 
+def companion_code_stamp(companion_dir=None):
+    """Identify the companion code that is actually loaded."""
+    companion_dir = companion_dir or os.path.dirname(os.path.abspath(__file__))
+    digest = hashlib.sha256()
+    for name in ("playlist.py", "watch.py", "estimate.py", "trigger.py"):
+        path = os.path.join(companion_dir, name)
+        digest.update(name.encode("utf-8"))
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                digest.update(handle.read())
+    return digest.hexdigest()
+
+
 def save_dialog_script():
     """AppleScript that clicks Live's Don't Save button.
 
@@ -113,17 +128,26 @@ tell application "System Events"
           return "clicked"
         end if
       end try
+      set sawSaveDialog to false
       try
         set elems to entire contents of w
         repeat with e in elems
           try
-            if (name of e as text) is "%s" then
+            set elemName to name of e as text
+            if elemName is "%s" then
               click e
               return "clicked"
+            end if
+            if elemName contains "Don't Save" or elemName contains "Save changes" or elemName contains "before closing" then
+              set sawSaveDialog to true
             end if
           end try
         end repeat
       end try
+      if sawSaveDialog then
+        keystroke "d" using command down
+        return "clicked"
+      end if
     end repeat
     set windowBits to {}
     set buttonBits to {}

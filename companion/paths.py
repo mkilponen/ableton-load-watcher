@@ -61,3 +61,7 @@ def pid_path(platform=None):
 
 def log_path(platform=None):
     return os.path.join(companion_data_dir(platform), "companion.log")
+
+
+def stamp_path(platform=None):
+    return os.path.join(companion_data_dir(platform), "watcher.stamp")
