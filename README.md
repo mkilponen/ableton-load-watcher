@@ -154,7 +154,11 @@ next
 
 `next` does not start a second watcher. It asks the running watcher to open the next path. The first `next` opens the first project. Later calls walk the list and remember the position. After the last project, the next call wraps to the first.
 
-Live’s Remote Script API cannot open another set. On macOS the watcher opens the `.als` with Launch Services `open`, which hands the file to the running Live. When that new set is done loading, the existing behaviour still fires Session View scene index 1 once. The status line stays `LOADING STATUS <percentage> <errors>`.
+Live’s Remote Script API cannot open another set. On macOS the watcher opens the `.als` with Launch Services `open`, which hands the file to the running Live. If Live then asks to save changes, the watcher uses macOS System Events to press **No** or **Don’t Save**. Discarding unsaved changes is intended. If that dialog does not appear, `next` continues. The Remote Script cannot dismiss the dialog.
+
+macOS must allow UI scripting: open **System Settings → Privacy & Security → Accessibility** and enable the app that runs the watcher, usually **Terminal**. If macOS asks to allow control of System Events, allow it.
+
+When that new set is done loading, the existing behaviour still fires Session View scene index 1 once. The status line stays `LOADING STATUS <percentage> <errors>`.
 
 ## How the percentage is computed
 

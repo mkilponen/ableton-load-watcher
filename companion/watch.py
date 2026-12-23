@@ -443,6 +443,7 @@ class WatcherApp(object):
             path=result.get("path"),
             index=result.get("index"),
             method=result.get("method"),
+            save_dialog=result.get("save_dialog"),
         )
         return result
 

@@ -14,9 +14,11 @@ if COMPANION not in sys.path:
 
 from playlist import (  # noqa: E402
     advance_playlist,
+    dismiss_save_dialog,
     load_index,
     load_projects,
     next_index,
+    save_dialog_script,
     save_index,
 )
 
@@ -64,6 +66,65 @@ class PlaylistTests(unittest.TestCase):
         self.assertEqual(load_index(state), 0)
         save_index(state, 1)
         self.assertEqual(load_index(state), 1)
+
+    def test_save_dialog_script_presses_discard_buttons(self):
+        script = save_dialog_script()
+        self.assertIn('button "No"', script)
+        self.assertIn("Don't Save", script)
+        self.assertIn('tell process "Live"', script)
+
+    def test_dismiss_continues_when_dialog_does_not_appear(self):
+        calls = []
+
+        def runner(_script):
+            calls.append("poll")
+            return "none"
+
+        result = dismiss_save_dialog(
+            platform="darwin",
+            runner=runner,
+            sleeper=lambda _seconds: None,
+            waiter=0,
+        )
+        self.assertEqual(result, "none")
+        self.assertEqual(calls, ["poll"])
+
+    def test_dismiss_stops_after_pressing_no(self):
+        calls = []
+
+        def runner(_script):
+            calls.append("poll")
+            return "clicked"
+
+        result = dismiss_save_dialog(
+            platform="darwin",
+            runner=runner,
+            sleeper=lambda _seconds: None,
+            waiter=4,
+        )
+        self.assertEqual(result, "clicked")
+        self.assertEqual(calls, ["poll"])
+
+    def test_advance_asks_to_dismiss_save_dialog(self):
+        folder = tempfile.mkdtemp()
+        config = os.path.join(folder, "projects.json")
+        state = os.path.join(folder, "playlist.json")
+        one = os.path.join(folder, "one.als")
+        with open(one, "w") as handle:
+            handle.write("set")
+        with open(config, "w") as handle:
+            json.dump({"projects": [one]}, handle)
+        dismissed = []
+
+        result = advance_playlist(
+            config,
+            state,
+            opener=lambda _path: None,
+            platform="darwin",
+            dismisser=lambda: dismissed.append("no") or "clicked",
+        )
+        self.assertEqual(dismissed, ["no"])
+        self.assertEqual(result["save_dialog"], "clicked")
 
 
 if __name__ == "__main__":
