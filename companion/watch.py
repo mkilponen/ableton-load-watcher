@@ -201,21 +201,16 @@ def format_errors(result):
         elif status == "Scanning":
             problems.append("scan incomplete")
         counts = result.get("counts") or {}
-        missing = int(counts.get("missing") or 0)
         pending = int(counts.get("pending") or 0)
-        if missing:
-            names = []
-            for item in result.get("missing") or []:
-                name = item.get("name") or item.get("path") or "sample"
-                names.append(name)
-            if names:
-                problems.append("missing: %s" % ", ".join(names))
-            else:
-                problems.append("%s samples missing" % missing)
         if pending:
             problems.append("%s samples pending" % pending)
+        # Missing samples still affect the estimate, but names and missing-sample
+        # messages stay out of the terminal and window line.
         if not problems and not result.get("fully_ready"):
-            problems.append(status or "still loading")
+            if status and status != "Samples missing":
+                problems.append(status)
+            elif not status:
+                problems.append("still loading")
     if not problems:
         return "none"
     return "; ".join(problems)

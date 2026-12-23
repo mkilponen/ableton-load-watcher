@@ -70,6 +70,36 @@ class GuiGuardTests(unittest.TestCase):
         )
         self.assertEqual(line, "LOADING STATUS 100% none")
 
+    def test_status_line_hides_missing_sample_names_and_messages(self):
+        line = format_line(
+            {
+                "percent": 70,
+                "connected": True,
+                "fully_ready": False,
+                "status": "Samples missing",
+                "counts": {"missing": 1, "pending": 0},
+                "missing": [{"name": "Gone", "path": ""}],
+            }
+        )
+        self.assertEqual(line, "LOADING STATUS 70% none")
+        self.assertNotIn("Gone", line)
+        self.assertNotIn("missing", line.lower())
+
+    def test_status_line_keeps_other_errors_when_samples_are_missing(self):
+        line = format_line(
+            {
+                "percent": 40,
+                "connected": True,
+                "fully_ready": False,
+                "status": "Live busy",
+                "counts": {"missing": 1, "pending": 1},
+                "missing": [{"name": "Gone", "path": ""}],
+            }
+        )
+        self.assertEqual(line, "LOADING STATUS 40% Live busy; 1 samples pending")
+        self.assertNotIn("Gone", line)
+        self.assertNotIn("missing", line.lower())
+
     def test_python3_start_asks_for_dot_slash_start(self):
         proc = subprocess.Popen(
             [sys.executable, "start"],

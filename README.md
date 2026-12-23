@@ -115,7 +115,7 @@ Both commands print or show only:
 LOADING STATUS <percentage> <errors>
 ```
 
-`<percentage>` is the estimate, or `--` while Live is not connected. `<errors>` is the current problem list, or `none` if there are none. Example:
+`<percentage>` is the estimate, or `--` while Live is not connected. `<errors>` is the current problem list, or `none` if there are none. Missing sample names and missing-sample messages are not printed. Other problems, such as waiting for Live, Live busy, a dialog, an incomplete scan, or pending samples, can still appear. Example:
 
 ```text
 LOADING STATUS -- Waiting for Live
@@ -168,7 +168,7 @@ Then:
 - If the set has no observed samples, the sample score is 100% once the scan is complete
 - The first snapshot after a set opens is capped at **25%**. While Live is busy, a dialog is open, or the snapshot is still changing, the estimate stays at **40% or below**
 - The estimate stays at **99% or below** until the snapshot is stable and every observed sample is ready
-- Missing samples keep the estimate below 100% even after the set looks settled
+- Missing samples keep the estimate below 100% even after the set looks settled. They are not named or listed on the status line.
 - Repeated uses of the same file count once
 
 The status line is always an estimate, not a value Live reports.
